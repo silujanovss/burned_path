@@ -1,0 +1,2875 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Выжженный путь</title>
+<style>
+:root { --bg:#1a1d29; --panel:#232738; --cell:#2b3046; --cell2:#252a3d; --burned:#c0392b; --knight:#f5b342; --avail:#4a9d6e; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--bg); color: #e8eaf2; font-family: 'Segoe UI', Arial, sans-serif; display:flex; justify-content:center; padding: 20px; }
+.wrap { max-width: 720px; width:100%; }
+h1 { text-align:center; font-size: 26px; margin-bottom: 16px; }
+.sizes { display:flex; gap:8px; justify-content:center; margin-bottom:10px; flex-wrap:wrap; }
+.size-btn { background: var(--panel); color:#cfd3e4; border:1px solid #3a4058; border-radius:8px; padding:8px 16px; cursor:pointer; font-size:14px; }
+.size-btn.active { background:#4a6cf7; color:#fff; border-color:#4a6cf7; }
+.custom-panel { display:none; gap:10px; justify-content:center; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
+.custom-panel label { font-size:13px; color:#aeb4c8; }
+.custom-panel input { width:64px; background:var(--panel); color:#e8eaf2; border:1px solid #3a4058; border-radius:6px; padding:7px 8px; font-size:14px; }
+.btn-build { background:#4a6cf7; color:#fff; border:none; border-radius:8px; padding:9px 18px; cursor:pointer; font-size:14px; }
+.progress { text-align:center; color:#aeb4c8; margin-bottom:10px; font-size:14px; }
+#board { display:grid; gap:3px; background:#20243a; padding:10px; border-radius:10px; margin:0 auto; max-width:560px; }
+.cell { aspect-ratio:1; background:var(--cell); border-radius:6px; display:flex; align-items:center; justify-content:center; font-size:15px; font-weight:600; color:#fff; cursor:default; position:relative; }
+.cell.wall { background:#1d4e89; } /* P31: стены коня — цвет воды */
+.cell.burned { background: var(--burned); color:#fff; }
+.cell.knight { background: var(--knight); color:#1a1d29; font-size:22px; }
+.cell.avail { outline: 2px dashed var(--avail); outline-offset:-3px; cursor:pointer; }
+.cell.avail:hover { background:#35406b; }
+.controls { display:flex; gap:8px; justify-content:center; margin-top:14px; flex-wrap:wrap; }
+.controls{position:relative;}
+#clear-menu{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);display:none;gap:8px;background:var(--panel);border:1px solid #3a4058;border-radius:10px;padding:8px;z-index:20;}
+.ctl { background:var(--panel); color:#cfd3e4; border:1px solid #3a4058; border-radius:8px; padding:9px 14px; cursor:pointer; font-size:14px; }
+.status { text-align:center; margin-top:12px; min-height:20px; font-size:14px; }
+.status.ok { color:#6ee7a0; }
+.status.err { color:#ff7b6b; }
+.status.warn { color:#f0c674; }
+footer { text-align:center; color:#7c82a0; margin-top:14px; font-size:13px; }
+.cell.movep { outline: 3px solid #2ecc71; outline-offset:-3px; }
+.cell.movet { outline: 3px solid #ff6b5b; outline-offset:-3px; }
+.cell .bolt { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:26px; color:#ffd93b; text-shadow:0 0 10px rgba(255,217,59,.85); pointer-events:none; animation:boltPulse 1s ease-in-out infinite alternate; }
+@keyframes boltPulse { from { opacity:.55; transform:scale(.92); } to { opacity:1; transform:scale(1.1); } }
+.cell.rep-dim { background: var(--cell2); }
+.cell.rep-seq { animation:repLight .35s ease forwards; }
+@keyframes repLight { from { background: var(--cell2); } 55% { background: #f5b342; } to { background: var(--burned); } }
+.cell.movef { outline: 3px dashed #9aa3b5; outline-offset:-3px; }
+.weather-panel { display:flex; gap:8px; justify-content:center; align-items:center; margin-bottom:10px; }
+.weather-panel label { font-size:13px; color:#aeb4c8; }
+.weather-panel select { background:var(--panel); color:#e8eaf2; border:1px solid #3a4058; border-radius:6px; padding:6px 8px; font-size:13px; }
+.ctl.active { background:#4a6cf7; color:#fff; border-color:#4a6cf7; }
+.deg-badge { position:absolute; bottom:2px; right:3px; font-size:10px; line-height:1; color:#9fd0ff; background:rgba(40,70,130,.55); border-radius:4px; padding:1px 3px; pointer-events:none; }
+.cell.onward { filter: brightness(1.45); }
+.cell.onward .deg-badge { color:#ffe08a; }
+.mode-panel { display:flex; gap:8px; justify-content:center; margin-bottom:10px; }
+.mode-btn { min-width:110px; }
+.mode-btn.active { background:#4a6cf7; color:#fff; border-color:#4a6cf7; }
+.cell.anchor { background:#8f2b22; color:#fff; }
+.cell.hypo { background:#d9a2b3; color:#4a1c2a; } /* P31: гипотезы — бледно-розовые */
+.cell.note { background:#3d557f; color:#dbe6ff; }
+.note-num { position:absolute; font-size:10px; line-height:1; color:#cfe0ff; pointer-events:none; }
+.note-num.p1 { left:3px; top:2px; }
+.note-num.p2 { right:3px; top:2px; }
+.note-num.p3 { right:3px; bottom:2px; }
+.note-num.p4 { left:3px; bottom:2px; }
+.cell.detchase { outline:2px dashed #7ec8ff; outline-offset:-3px; cursor:pointer; }
+.cell.lens { background:var(--knight); color:#1a1d29; font-size:20px; cursor:pointer; }
+.cell.lens-on { box-shadow:0 0 0 3px var(--knight) inset, 0 0 12px rgba(245,179,66,.85); cursor:pointer; }
+#dash-svg { position:absolute; left:0; top:0; pointer-events:none; z-index:5; }
+  .piece-panel { display:flex; gap:8px; justify-content:center; margin-bottom:10px; }
+  .cell.q-wall { background:#1c4a73; }
+  .cell.q-land { background:#3a7d44; }
+.cell.q-water { background:#1d4e89; }
+  .cell.q-queen { background: var(--knight); color:#1a1d29; font-size:22px; }
+  
+  
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🔥 Выжженный путь</h1>
+  <div class="piece-panel" style="display:flex; gap:8px; justify-content:center; margin-bottom:10px;">
+    <button class="ctl active" id="piece-knight">♞ Конь</button>
+    <button class="ctl" id="piece-queen">♛ Ферзь</button>
+  </div>
+  <div class="sizes">
+    <button class="size-btn" data-size="5">5×5</button>
+    <button class="size-btn" data-size="6">6×6</button>
+    <button class="size-btn" data-size="7">7×7</button>
+    <button class="size-btn" data-size="8">8×8</button>
+    <button class="size-btn" data-size="custom">Произвольное</button>
+  </div>
+  <div class="custom-panel" id="custom-panel" style="display:none">
+    <label>Высота <input id="inR" type="number" min="5" max="12" value="5"></label>
+    <label>Ширина <input id="inC" type="number" min="5" max="12" value="12"></label>
+    <label>Вода <input id="inU" type="number" min="0" max="54" value="7"></label> <!-- P31 -->
+    <button class="btn-build" id="btn-build">Построить</button>
+  </div>
+  <div class="custom-panel" id="q-levels" style="display:none">
+    <button class="ctl q-level" data-lvl="easy">Простой</button>
+    <button class="ctl q-level" data-lvl="medium">Средний</button>
+    <button class="ctl q-level" data-lvl="hard">Сложный</button>
+  </div>
+  <div class="custom-panel" id="q-mode-row" style="display:none"> <!-- P28: переключатель режимов ферзя -->
+    <button class="ctl q-mode-btn" id="q-mode-euler">Острова и Мосты</button>
+    <button class="ctl q-mode-btn" id="q-mode-corridor">Суша</button>
+  </div>
+  <div class="custom-panel" id="q-corr-panel" style="display:none"> <!-- P28: параметры Суши (гамильтонов коридор) -->
+    <label>Высота <input id="qR" type="number" min="5" max="12" value="7"></label>
+    <label>Ширина <input id="qC" type="number" min="5" max="12" value="7"></label>
+    <label>Вода <input id="qW" type="number" min="1" max="80" value="19"></label> <!-- P30: хардкор-дефолт 40% -->
+    <button class="btn-build" id="btn-q-build">Построить</button>
+  </div>
+  <div class="weather-panel">
+    <label>Прогноз погоды:</label>
+    <select id="weather-level">
+      <option value="0">0 — выкл</option>
+      <option value="1">1 — туман</option>
+      <option value="2">2 — шкала</option>
+      <option value="3">3 — цифры</option>
+      <option value="4">4 — клетки</option>
+    </select>
+  </div>
+  <div class="mode-panel" id="mode-panel">
+    <button class="ctl mode-btn active" id="mode-classic">Классика</button>
+    <button class="ctl mode-btn" id="mode-detective">Детектив</button>
+  </div>
+  <div class="mode-panel" id="diff-panel" style="display:none">
+    <label style="font-size:13px;color:#aeb4c8;align-self:center;">Сложность:</label>
+    <select id="diff-level" style="background:var(--panel);color:#e8eaf2;border:1px solid #3a4058;border-radius:6px;padding:6px 8px;font-size:13px;">
+      <option value="novice">Новичок</option>
+      <option value="amateur" selected>Любитель</option>
+      <option value="inspector">Инспектор</option>
+    </select>
+  </div>
+  <div class="progress" id="progress"></div>
+  <div id="board"></div>
+  <div class="controls">
+    <button class="ctl" id="btn-undo">↩ Отменить</button>
+    <button class="ctl" id="btn-check">🔍 Проверить</button>
+    <button class="ctl" id="btn-solve">→ К решаемому</button>
+<button class="ctl" id="btn-replay">▶ Повтор</button>
+    <button class="ctl" id="btn-restart">⟲ Заново</button>
+    <button class="ctl" id="btn-impossible" style="display:none">⛔ Это невозможно</button>
+    <button class="ctl" id="btn-degrees">🔢 Степени</button>
+    <button class="ctl" id="btn-second">👁 Второй ход</button>
+    <button class="ctl" id="btn-lens" style="display:none">♞ Линза</button>
+    <button class="ctl" id="btn-clear" style="display:none">✕ Стереть гипотезы</button><div id="clear-menu" style="display:none"><button class="ctl" id="clear-full">Полностью</button><button class="ctl" id="clear-wrong">Ошибочные</button><button class="ctl" id="clear-cancel">Отмена</button></div>
+    <button class="ctl" id="btn-dash" style="display:none">⋯ Пунктир</button>
+  </div>
+  <div class="status" id="status"></div>
+  <div class="status" id="status2"></div>
+  <footer id="footer"></footer>
+  <div id="num-picker" style="display:none; position:fixed; left:50%; top:38%; transform:translateX(-50%); background:var(--panel); border:1px solid #3a4058; border-radius:10px; padding:12px; z-index:50; max-width:440px; box-shadow:0 8px 30px rgba(0,0,0,.5);">
+    <div style="display:flex; gap:8px; margin-bottom:8px;"><button class="ctl" id="pick-mode-hypo" style="padding:5px 10px; font-size:13px;">Твердая гипотеза</button><button class="ctl" id="pick-mode-notes" style="padding:5px 10px; font-size:13px;">Заметки</button></div>
+    <div id="num-picker-list" style="display:flex; flex-wrap:wrap; gap:6px; max-height:190px; overflow:auto;"></div>
+    <div style="margin-top:10px; display:flex; gap:8px;"><button class="ctl" id="num-picker-close">Отмена</button><button class="ctl" id="num-picker-done" style="display:none;">Готово</button></div>
+  </div>
+</div>
+<script>
+
+
+
+// ===== ЯДРО: решатель + генератор + валидатор + инфо-слои =====
+// Доска: R строк, C столбцов. Клетка k = r*C+c.
+// burnMask: 1 = недоступная клетка (стена). Сожжённые конём считаются отдельной маской seen.
+var MOVES = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+
+function colorOf(k, C){ return ((Math.floor(k/C)) + (k % C)) & 1; }
+
+// P40A: единые плоские таблицы направлений и общий построитель соседей
+var KN_DR = MOVES.map(function(m){ return m[0]; });
+var KN_DC = MOVES.map(function(m){ return m[1]; });
+var KING_DR = [0, 0, 1, -1, 1, 1, -1, -1];
+var KING_DC = [1, -1, 0, 0, 1, -1, 1, -1];
+function buildNbr(R, C, isOK, dr, dc){
+  var N = R * C, nbr = new Array(N), k;
+  for(k = 0; k < N; k++){
+    if(!isOK(k)){ nbr[k] = null; continue; }
+    var r0 = (k / C) | 0, c0 = k % C, arr = [], i;
+    for(i = 0; i < dr.length; i++){
+      var nr = r0 + dr[i], nc = c0 + dc[i];
+      if(nr < 0 || nr >= R || nc < 0 || nc >= C) continue;
+      var w = nr * C + nc;
+      if(isOK(w)) arr.push(w);
+    }
+    nbr[k] = arr;
+  }
+  return nbr;
+}
+
+// P40B: единый обход связности (mark/stamp — штампы, buf — стек или очередь вызывающего,
+// blocked — массив «выжжено», incStart — учитывать ли стартовую клетку в счёте)
+function floodFill(start, nbr, mark, stamp, buf, blocked, incStart){
+  var qt = 0, cnt = 0, qh = 0, j, v, L, w;
+  if(incStart){ mark[start] = stamp; buf[qt++] = start; }
+  else {
+    L = nbr[start];
+    for(j = 0; j < L.length; j++){
+      w = L[j];
+      if(!blocked[w] && mark[w] !== stamp){ mark[w] = stamp; buf[qt++] = w; }
+    }
+  }
+  while(qh < qt){
+    v = buf[qh++]; cnt++;
+    L = nbr[v];
+    for(j = 0; j < L.length; j++){
+      w = L[j];
+      if(!blocked[w] && mark[w] !== stamp){ mark[w] = stamp; buf[qt++] = w; }
+    }
+  }
+  return cnt;
+}
+
+
+// --- решатель ---
+// s: стартовая клетка (конь стоит здесь), burnMask: стены, liveMask: живые (ходовые) клетки
+// возвращает {path:[...все клетки пути включая старт], nodes:N} или {path:null, verdict:'dead'|'budget'}
+/* P38: solveCore — единое ядро решателя (итерация 2, слияние трёх DFS) */
+function solveCore(R, C, s, liveMask, opts){
+  var countOnly = opts && opts.countOnly ? true : false;
+  var nodeBudget = opts.nodeBudget;
+  var cap = opts.cap;
+  var anchored = opts.anchors !== null;
+  var maps = null, live = 0, cellToNum = null, numToCell = null;
+  if(anchored){
+    maps = buildAnchorMaps(R, C, liveMask, opts.anchors);
+    if(!maps){
+      return countOnly ? {count:0,capped:false,verdict:'dead',nodes:0} : {path:null,verdict:'dead',nodes:0};
+    }
+    cellToNum = maps.cellToNum; numToCell = maps.numToCell;
+  }
+  var N = R*C;
+  if(!liveMask[s]) return countOnly ? {count:0,capped:false,verdict:'dead',nodes:0} : {path:null,verdict:'dead',nodes:0};
+  if(anchored && numToCell[1]>=0 && s!==numToCell[1]) return countOnly ? {count:0,capped:false,verdict:'dead',nodes:0} : {path:null,verdict:'dead',nodes:0};
+  var liveE=0, liveO=0, k, i;
+  for(k=0;k<N;k++) if(liveMask[k]) { live++; if(colorOf(k,C)&1) liveO++; else liveE++; }
+  var nbr = buildNbr(R, C, function(k){ return !!liveMask[k]; }, KN_DR, KN_DC);  /* P40A */
+  var seen=new Uint8Array(N);
+  var stampArr=new Int32Array(N);
+  var stamp=0;
+  var stack=new Int32Array(N+2);
+  var path=[];
+  var memo=new Map();
+  var STOP=-1;
+  var nodes=0, budgetHit=false;
+  var burnE=0, burnO=0;
+  var count=0, capped=false;
+  var NW=Math.ceil(N/32);
+  var maskW=new Int32Array(NW);
+  function burnWord(pos,on){
+    var wi=Math.floor(pos/32), bit=pos-wi*32;
+    if(on) maskW[wi]|=(1<<bit); else maskW[wi]&=~(1<<bit);
+  }
+    function reachOK(pos, rem){
+    stamp++;
+    return floodFill(pos, nbr, stampArr, stamp, stack, seen, true) === rem + 1;  /* P40B */
+  }
+function endOK(pos, rem){
+    if(rem<2) return true;
+    var A=0, B=0;
+    var finalColor=(colorOf(pos,C)^(rem&1));
+    for(var k2=0;k2<N;k2++){
+      if(!liveMask[k2]||seen[k2]||k2===pos) continue;
+      var L=nbr[k2], d=0;
+      for(var j2=0;j2<L.length;j2++) if(!seen[L[j2]]) d++;
+      if(d===0) return false;
+      if(d===1){
+        var adj=false, Lp=nbr[pos];
+        for(var j3=0;j3<Lp.length;j3++) if(Lp[j3]===k2){ adj=true; break; }
+        if(adj){ B++; if(B>2) return false; }
+        else { A++; if(A>1) return false; if(colorOf(k2,C)!==finalColor) return false; }
+      }
+    }
+    if(A+B>2) return false;
+    if(B===2 && (rem%2===0)) return false;
+    return true;
+  }
+  function undo(pos){
+    seen[pos]=0; burnWord(pos,false);
+    if(!countOnly) path.pop();
+    if(colorOf(pos,C)&1) burnO--; else burnE--;
+  }
+  function dfs(pos, rem){
+    if(nodes>=nodeBudget){ budgetHit=true; return countOnly?STOP:false; }
+    nodes++;
+    if(anchored){
+      var step=live-rem+1;
+      if(cellToNum[pos]>=0 && cellToNum[pos]!==step) return countOnly?0:false;
+      if(numToCell[step]>=0 && numToCell[step]!==pos) return countOnly?0:false;
+    }
+    seen[pos]=1; burnWord(pos,true);
+    if(!countOnly) path.push(pos);
+    if(colorOf(pos,C)&1) burnO++; else burnE++;
+    rem--;
+    if(rem===0){
+      if(countOnly){
+        count++;
+        undo(pos);
+        if(count>=cap){ capped=true; return STOP; }
+        return 1;
+      }
+      return true;
+    }
+    var curColor=colorOf(pos,C)&1;
+    var remE=liveE-burnE, remO=liveO-burnO;
+    if(rem%2===0){ if(remE!==remO){ undo(pos); return countOnly?0:false; } }
+    else if(remE-remO!==(curColor===0?-1:1)){ undo(pos); return countOnly?0:false; }
+    var mk=pos+'|'+Array.prototype.join.call(maskW,'|');
+    if(countOnly){
+      var mv=memo.get(mk);
+      if(mv!==undefined){
+        undo(pos);
+        if(mv===0) return 0;
+        count+=mv;
+        if(count>=cap){ capped=true; return STOP; }
+        return mv;
+      }
+    } else {
+      if(memo.get(mk)===false){ undo(pos); return false; }
+    }
+    if(!reachOK(pos, rem)){ undo(pos); memo.set(mk, countOnly?0:false); return countOnly?0:false; }
+    if(!endOK(pos, rem)){ undo(pos); memo.set(mk, countOnly?0:false); return countOnly?0:false; }
+    var nextStep=live-rem+1;
+    var forced=(anchored&&numToCell)?numToCell[nextStep]:-1;
+    var cands=[], Lp=nbr[pos];
+    for(var t=0;t<Lp.length;t++){
+      var w=Lp[t];
+      if(seen[w]) continue;
+      if(forced>=0 && w!==forced) continue;
+      if(anchored && cellToNum[w]>=0 && cellToNum[w]!==nextStep) continue;
+      var L2=nbr[w], deg=0;
+      for(var u=0;u<L2.length;u++) if(!seen[L2[u]]) deg++;
+      cands.push([deg,w]);
+    }
+    cands.sort(function(a,b){ return a[0]-b[0]; });
+    if(countOnly){
+      var found=0;
+      for(var t2=0;t2<cands.length;t2++){
+        var sub=dfs(cands[t2][1], rem);
+        if(sub===STOP){ undo(pos); return STOP; }
+        found+=sub;
+      }
+      undo(pos);
+      memo.set(mk, found);
+      return found;
+    }
+    for(var t3=0;t3<cands.length;t3++){
+      var sub2=dfs(cands[t3][1], rem);
+      if(budgetHit){ undo(pos); return false; }
+      if(sub2) return true;
+    }
+    undo(pos);
+    memo.set(mk,false);
+    return false;
+  }
+  var r1 = dfs(s, live);
+  if(countOnly){
+    if(capped) return {count:count,capped:true,verdict:'ok',nodes:nodes};
+    if(budgetHit) return {count:count,capped:false,verdict:'budget',nodes:nodes};
+    return {count:count,capped:false,verdict:'ok',nodes:nodes};
+  }
+  if(r1) return {path:path.slice(),verdict:'solvable',nodes:nodes};
+  if(budgetHit) return {path:null,verdict:'budget',nodes:nodes};
+  return {path:null,verdict:'dead',nodes:nodes};
+}
+
+function solve(R, C, s, liveMask, nodeBudget){
+  /* P38: тонкая обёртка — простая ветка */
+  return solveCore(R, C, s, liveMask, {anchors:null, nodeBudget:nodeBudget});
+}
+
+
+// ===== ДЕТЕКТИВ: ядро (решатель с якорями + счётчик) + генератор дел =====
+// Якорь: {k: клетка, num: номер шага (1..live)}. Клетка якоря посещается ровно на шаге num.
+function buildAnchorMaps(R, C, liveMask, anchors){
+  var N=R*C, live=0, k, i;
+  for(k=0;k<N;k++) if(liveMask[k]) live++;
+  var cellToNum=new Int32Array(N), numToCell=new Int32Array(live+1);
+  for(k=0;k<N;k++) cellToNum[k]=-1;
+  for(k=0;k<=live;k++) numToCell[k]=-1;
+  for(i=0;i<anchors.length;i++){
+    var kc=anchors[i].k, num=anchors[i].num;
+    if(kc<0||kc>=N||!liveMask[kc]||num<1||num>live) return null;
+    if(cellToNum[kc]>=0||numToCell[num]>=0) return null;
+    cellToNum[kc]=num; numToCell[num]=kc;
+  }
+  return {live:live, cellToNum:cellToNum, numToCell:numToCell};
+}
+
+// Решатель с якорями: полная копия обхода solve с якорными проверками на каждом шаге
+function solveAnchored(R, C, s, liveMask, anchors, nodeBudget){
+  /* P38: тонкая обёртка — anchored */
+  return solveCore(R, C, s, liveMask, {anchors:anchors, nodeBudget:nodeBudget});
+}
+
+// Счётчик решений: до cap (2 = «единственное или много»), с ранним выходом.
+// Memo «ноль решений» пишется только после ПОЛНОГО исчерпания поддерева.
+function countAnchored(R, C, s, liveMask, anchors, cap, nodeBudget){
+  /* P38: тонкая обёртка — счётчик */
+  return solveCore(R, C, s, liveMask, {anchors:anchors, countOnly:true, cap:cap, nodeBudget:nodeBudget});
+}
+
+// Суммарный счёт по всем полным обходам (для гарантии единственности)
+function countAllStarts(R, C, liveMask, anchors, cap, nodeBudget){
+  var maps=buildAnchorMaps(R,C,liveMask,anchors);
+  if(!maps) return {count:0,capped:false,verdict:'dead',nodes:0};
+  var N=R*C, k;
+  var starts=[];
+  if(maps.numToCell[1]>=0) starts=[maps.numToCell[1]];
+  else for(k=0;k<N;k++) if(liveMask[k]) starts.push(k);
+  var total=0, capped=false, budgetHit=false, nodes=0;
+  for(var i=0;i<starts.length;i++){
+    if(total>=cap){ capped=true; break; }
+    var res=countAnchored(R,C,starts[i],liveMask,anchors,cap-total,nodeBudget-nodes);
+    nodes+=res.nodes;
+    total+=res.count;
+    if(res.capped){ capped=true; break; }
+    if(res.verdict==='budget'){ budgetHit=true; break; }
+    if(nodes>=nodeBudget){ budgetHit=true; break; }
+  }
+  return {count:total, capped:capped, verdict:(capped?'ok':(budgetHit?'budget':'ok')), nodes:nodes};
+}
+
+// --- генератор дел (детектив): доска -> подлинный тур -> прореженные якоря с гарантией единственности ---
+function generateCase(R, C, burnCount, opts){
+  opts=opts||{};
+  var board=generateCustom(R,C,burnCount, opts.board||{});
+  if(!board||!board.ok) return {ok:false, reason:'board'};
+  var liveMask=board.liveMask, truePath=board.hint;
+  var N=R*C, live=0, k;
+  for(k=0;k<N;k++) if(liveMask[k]) live++;
+  if(truePath.length!==live) return {ok:false, reason:'pathLen'};
+  var anchors=[];
+  for(k=0;k<truePath.length;k++) anchors.push({k:truePath[k], num:k+1});
+  var minAnchors=opts.minAnchors||2;
+  var cntBudget=opts.countBudget||60000;
+  var order=anchors.slice();
+  for(var i=order.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=order[i]; order[i]=order[j]; order[j]=t; }
+  var keep=anchors.slice();
+  var tries=0, nodesUsed=0;
+  var passes=opts.passes||1;
+  for(var pass=0;pass<passes && keep.length>minAnchors;pass++){
+    for(i=0;i<order.length && keep.length>minAnchors;i++){
+      var a=order[i];
+      var trial=[];
+      for(var j2=0;j2<keep.length;j2++) if(keep[j2]!==a) trial.push(keep[j2]);
+      var res=countAllStarts(R,C,liveMask,trial,2,cntBudget);
+      tries++; nodesUsed+=res.nodes;
+      if(res.verdict==='ok' && !res.capped && res.count===1) keep=trial;
+    }
+    order=keep.slice();
+    for(i=order.length-1;i>0;i--){ var j3=Math.floor(Math.random()*(i+1)); var t3=order[i]; order[i]=order[j3]; order[j3]=t3; }
+  }
+  var fin=countAllStarts(R,C,liveMask,keep,2,opts.finalBudget||300000);
+  if(!(fin.verdict==='ok'&&!fin.capped&&fin.count===1)) return {ok:false, reason:'uniqueness', tries:tries, nodes:nodesUsed+fin.nodes};
+  var start1=truePath[0];
+  var sr=solveAnchored(R,C,start1,liveMask,keep,opts.solveBudget||200000);
+  var same=(sr.verdict==='solvable'&&sr.path&&sr.path.length===truePath.length&&sr.path.join(',')===truePath.join(','));
+  if(!same) return {ok:false, reason:'solutionMismatch', tries:tries};
+  return {ok:true, R:R, C:C, liveMask:liveMask, burnMask:board.burnMask, truePath:truePath, start:start1,
+          anchors:keep, anchorCount:keep.length, initialAnchors:anchors.length,
+          tries:tries, nodes:nodesUsed+fin.nodes+(sr.nodes||0), live:live, method:board.method};
+}
+// --- генератор ---
+function generateCustom(R, C, burnCount, opts){
+  opts = opts || {};
+  var RETRY = opts.retry || 80;
+  var BUDGET = opts.budget || 50000;
+  var N = R*C;
+  var live = N - burnCount;
+  var result = {ok:false};
+  for(var attempt=0; attempt<RETRY; attempt++){
+    // случайная раскладка стен
+    var idx = [];
+    for(var k=0;k<N;k++) idx.push(k);
+    // shuffle
+    for(var i=N-1;i>0;i--){ var j = Math.floor(Math.random()*(i+1)); var t=idx[i]; idx[i]=idx[j]; idx[j]=t; }
+    var burnMask = new Uint8Array(N);
+    for(var b=0;b<burnCount;b++) burnMask[idx[b]] = 1;
+    var liveMask = new Uint8Array(N);
+    for(var k2=0;k2<N;k2++) liveMask[k2] = burnMask[k2]?0:1;
+    // ремонт чётности: live чётно -> цвета поровну; нечётно -> разность 1
+    var liveE=0, liveO=0;
+    for(var k3=0;k3<N;k3++) if(liveMask[k3]) { if(colorOf(k3,C)&1) liveO++; else liveE++; }
+    var targetE, targetO;
+    if(live % 2 === 0){ targetE = live/2; targetO = live/2; }
+    else { targetE = (live+1)/2; targetO = (live-1)/2; } // конь на большем цвете — подберём старт потом
+    // обмен живая<->сгоревшая разных цветов
+    var guard = 200;
+    while((liveE!==targetE || liveO!==targetO) && guard-- > 0){
+      var diff = liveE - targetE; // если >0 — лишние чётные
+      var needFlip = null;
+      if(diff > 0) needFlip = 0; else needFlip = 1;
+      // найти живую клетку цвета needFlip и сгоревшую противоположного
+      var liveCand = [], burnCand = [];
+      for(var k4=0;k4<N;k4++){
+        if(burnMask[k4]===0 && (colorOf(k4,C)&1)===needFlip) liveCand.push(k4);
+        if(burnMask[k4]===1 && (colorOf(k4,C)&1)!==needFlip) burnCand.push(k4);
+      }
+      if(!liveCand.length || !burnCand.length) break;
+      var a = liveCand[Math.floor(Math.random()*liveCand.length)];
+      var bb = burnCand[Math.floor(Math.random()*burnCand.length)];
+      burnMask[a]=1; burnMask[bb]=0;
+      liveMask[a]=0; liveMask[bb]=1;
+      if((colorOf(a,C)&1)===0) liveE--; else liveO--;
+      if((colorOf(bb,C)&1)===0) liveE++; else liveO++;
+    }
+    if(liveE!==targetE || liveO!==targetO) continue;
+    // ремонт топологии: убрать изолированные живые клетки (если не нарушит чётность — можно только заменой)
+    // здесь: простая проверка и повтор, полноценный ремонт топологии опустим для скорости — фильтр отсеет
+    // фильтр: изолированные клетки
+    var iso = 0;
+    for(var k5=0;k5<N;k5++){
+      if(!liveMask[k5]) continue;
+      var d=0;
+      for(var i2=0;i2<8;i2++){
+        var nr = Math.floor(k5/C)+MOVES[i2][0], nc = (k5%C)+MOVES[i2][1];
+        if(nr<0||nr>=R||nc<0||nc>=C) continue;
+        var w = nr*C+nc;
+        if(liveMask[w]) d++;
+      }
+      if(d===0) iso++;
+    }
+    if(iso>0) continue;
+    // выбор старта: на мажоритарном цвете если live нечётно
+    var starts = [];
+    var majColor = (live%2===1) ? ((targetE>targetO)?0:1) : -1;
+    for(var k6=0;k6<N;k6++) if(liveMask[k6] && (majColor<0 || (colorOf(k6,C)&1)===majColor)) starts.push(k6);
+    // перемешать старты
+    for(var i3=starts.length-1;i3>0;i3--){ var j3=Math.floor(Math.random()*(i3+1)); var t3=starts[i3]; starts[i3]=starts[j3]; starts[j3]=t3; }
+    for(var si=0; si<Math.min(starts.length, 6); si++){
+      var s = starts[si];
+      var res = solve(R, C, s, liveMask, BUDGET);
+      if(res.path){
+        return {ok:true, burnMask:burnMask, liveMask:liveMask, start:s, hint:res.path, method:'random', attempts:attempt+1};
+      }
+    }
+    // запасной метод: самоизбегающий ход коня длиной live
+    var fp = fallbackPath(R, C, burnCount, live);
+    if(fp){
+      var burnMask2 = new Uint8Array(N);
+      for(var k7=0;k7<N;k7++) if(!fp.liveMask[k7]) burnMask2[k7]=1;
+      return {ok:true, burnMask:burnMask2, liveMask:fp.liveMask, start:fp.path[0], hint:fp.path, method:'fallback', attempts:attempt+1};
+    }
+  }
+  // последний рубеж: запасной метод после исчерпания всех попыток (фикс: раньше фильтр
+  // изолированных клеток не пускал сюда ни одну попытку на крайних параметрах)
+  var fpLast = fallbackPath(R, C, burnCount, live);
+  if(fpLast){
+    var burnMaskL = new Uint8Array(N);
+    for(var kL=0;kL<N;kL++) if(!fpLast.liveMask[kL]) burnMaskL[kL] = 1;
+    return {ok:true, burnMask:burnMaskL, liveMask:fpLast.liveMask, start:fpLast.path[0], hint:fpLast.path, method:'fallback', attempts:RETRY};
+  }
+  return result;
+}
+
+function fallbackPath(R, C, burnCount, live){
+  var N = R*C;
+  // самоизбегающий ход коня с Варнсдорфом, живые = первые live клеток пути
+  for(var t=0;t<20;t++){
+    var start = Math.floor(Math.random()*N);
+    var seen = new Uint8Array(N);
+    var path = [start];
+    seen[start]=1;
+    var pos = start;
+    var ok = true;
+    for(var step=1; step<live; step++){
+      var cands = [];
+      for(var i=0;i<8;i++){
+        var nr = Math.floor(pos/C)+MOVES[i][0], nc = (pos%C)+MOVES[i][1];
+        if(nr<0||nr>=R||nc<0||nc>=C) continue;
+        var w = nr*C+nc;
+        if(seen[w]) continue;
+        var deg = 0;
+        for(var j=0;j<8;j++){
+          var nr2 = Math.floor(w/C)+MOVES[j][0], nc2 = (w%C)+MOVES[j][1];
+          if(nr2<0||nr2>=R||nc2<0||nc2>=C) continue;
+          var w2 = nr2*C+nc2;
+          if(!seen[w2]) deg++;
+        }
+        cands.push([deg, w]);
+      }
+      if(!cands.length){ ok=false; break; }
+      cands.sort(function(a,b){ return a[0]-b[0]; });
+      var pick = cands[0][1];
+      seen[pick]=1; path.push(pick); pos = pick;
+    }
+    if(ok && path.length===live){
+      var liveMask = new Uint8Array(N);
+      for(var p=0;p<path.length;p++) liveMask[path[p]] = 1;
+      return {path: path, liveMask: liveMask};
+    }
+  }
+  return null;
+}
+
+// валидатор пути (независимый)
+function validatePath(R, C, path, liveMask){
+  if(!path || !path.length) return false;
+  var N = R*C;
+  var covered = new Uint8Array(N);
+  if(!liveMask[path[0]]) return false;
+  covered[path[0]] = 1;
+  for(var i=1;i<path.length;i++){
+    var dr = Math.floor(path[i]/C) - Math.floor(path[i-1]/C);
+    var dc = (path[i]%C) - (path[i-1]%C);
+    var m = false;
+    for(var j=0;j<8;j++) if(MOVES[j][0]===dr && MOVES[j][1]===dc) m=true;
+    if(!m) return false;
+    if(!liveMask[path[i]] || covered[path[i]]) return false;
+    covered[path[i]] = 1;
+  }
+  // покрытие всех живых
+  var cnt = 0;
+  for(var k=0;k<N;k++) if(liveMask[k]) { if(!covered[k]) return false; cnt++; }
+  return cnt === path.length;
+}
+
+// ===== ИНФО-СЛОИ (часть ядра): степени Варнсдорфа и перспектива второго хода =====
+function infoMask(){
+  var m = new Uint8Array(S.R*S.C);
+  for(var k=0;k<S.R*S.C;k++) m[k] = S.live[k] ? 1 : 0;
+  if(S.knight) m[S.knight.k] = 0; // текущая клетка коня выжжется после хода — не считаем её соседом
+  return m;
+}
+function onwardMoves(R,C,pos,liveMask,seenMask){
+  var res=[];
+  for(var i=0;i<MOVES.length;i++){
+    var r=Math.floor(pos/C)+MOVES[i][0], c=(pos%C)+MOVES[i][1];
+    if(r<0||r>=R||c<0||c>=C) continue;
+    var k=r*C+c;
+    if(!liveMask[k]) continue;
+    if(seenMask && seenMask[k]) continue;
+    res.push(k);
+  }
+  return res;
+}
+function onwardDegree(R,C,pos,liveMask,seenMask){
+  return onwardMoves(R,C,pos,liveMask,seenMask).length;
+}
+// ===== ПОГОДА: сервис прогноза =====
+var W = { level: 0, cache: new Map(), last: null };
+/* P39B: таблица бюджетов по размеру поля */
+function moveBudgets(R,C){
+  var N = R*C;
+  if(N<=36) return [8000,80000];
+  if(N<=64) return [20000,200000];
+  if(N<=100) return [50000,500000];
+  return [120000,1200000];
+}
+/* P39A: ключ маски — 30-битные слова в base36 (без посимвольной склейки) */
+function weatherKey(R,C,pos,liveMask){
+  var s = R+'x'+C+':'+pos+':';
+  var n = liveMask.length, i = 0;
+  while(i < n){
+    var w = 0, bits = 0;
+    while(bits < 30 && i < n){ w = (w<<1) | (liveMask[i]?1:0); bits++; i++; }
+    s += w.toString(36);
+    if(i < n) s += '.';
+  }
+  return s;
+}
+function availableMoves(){
+  var res=[];
+  if(S.over||!S.knight) return res;
+  var moves = MOVES;   /* P40C */
+  for(var i=0;i<8;i++){
+    var nr=S.knight.r+moves[i][0], nc=S.knight.c+moves[i][1];
+    if(nr<0||nr>=S.R||nc<0||nc>=S.C) continue;
+    var k=nr*S.C+nc;
+    if(S.live[k]) res.push({r:nr,c:nc,k:k});
+  }
+  return res;
+}
+function classifyMoves(){
+  if(S.over||!S.knight) return null;
+  var avail = availableMoves();
+  if(!avail.length){
+    if(S.over) return null;
+    return {P:0,T:0,F:0,sky:'storm',cells:null};
+  }
+  var pk = weatherKey(S.R,S.C,S.knight.k,S.live);
+  var mkey = pk+'|'+W.cache.size;
+  if(W.lastKey===mkey && W.lastRes) return W.lastRes;   /* P39C */
+  var B = moveBudgets(S.R,S.C), B1=B[0], B2=B[1];       /* P39B */
+  if(W.cache.get(pk)==='dead'){ var r0={P:0,T:avail.length,F:0,sky:'storm',cells:null}; W.lastKey=mkey; W.lastRes=r0; return r0; }
+  var P=0,T=0,F=0, cells={};
+  var base=new Uint8Array(S.live); base[S.knight.k]=0;
+  for(var i=0;i<avail.length;i++){
+    var m=avail[i];
+    var lm=new Uint8Array(base);
+    var ck=weatherKey(S.R,S.C,m.k,lm), st;
+    var cached=W.cache.get(ck);
+    if(cached==='dead'){ st='T'; }
+    else if(cached==='ok'){ st='P'; }
+    else{
+      var res=solve(S.R,S.C,m.k,lm,B1);
+      if(res.verdict==='budget') res=solve(S.R,S.C,m.k,lm,B2);
+      if(res.path){ st='P'; W.cache.set(ck,'ok'); }
+      else if(res.verdict==='dead'){ st='T'; W.cache.set(ck,'dead'); }
+      else{
+        // уточнение тумана по детям: клетка P, если есть продуктивный ребёнок;
+        // T, если ВСЕ дети доказанно тупиковые; иначе остаётся честный туман.
+        var kids=onwardMoves(S.R,S.C,m.k,lm,null);
+        var allDead=kids.length>0, anyProd=false;
+        for(var j=0;j<kids.length;j++){
+          var lm2=new Uint8Array(lm); lm2[kids[j]]=0;
+          var ck2=weatherKey(S.R,S.C,kids[j],lm2);
+          var c2=W.cache.get(ck2);
+          if(c2==='dead') continue;      // ребёнок доказанно тупиковый
+          if(c2==='ok'){ anyProd=true; break; }
+          var r2=solve(S.R,S.C,kids[j],lm2,B2);
+          if(r2.path){ anyProd=true; W.cache.set(ck2,'ok'); break; }
+          if(r2.verdict==='dead'){ W.cache.set(ck2,'dead'); continue; }
+          allDead=false; break;          // ребёнок в тумане — родителя не доказали
+        }
+        if(anyProd){ st='P'; W.cache.set(ck,'ok'); }
+        else if(allDead){ st='T'; W.cache.set(ck,'dead'); }
+        else st='F';
+      }
+    }
+    cells[m.k]=st;
+    if(st==='P')P++; else if(st==='T')T++; else F++;
+  }
+  var out={P:P,T:T,F:F,sky:decideSky(P,T,F),cells:cells};
+  W.lastKey=mkey; W.lastRes=out;
+  return out;
+}
+function decideSky(P,T,F){
+  if(P===0) return F>0?'edge_fog':'storm';
+  if(T===0 && F===0) return 'clear';
+  if(P===1) return F>0?'edge_fog':'edge';
+  if(T===0) return F>0?'clear_fog':'clear';
+  return F>0?'cloud_fog':'cloud';
+}
+var SKY_RU = { clear:'☀️ Ясно', clear_fog:'☀️🌫 Ясно с туманом', cloud:'☁️ Облачно', cloud_fog:'☁️🌫 Облачно с туманом', edge:'⚠️ На волоске', edge_fog:'⚠️🌫 На волоске с туманом', storm:'🌧 Гроза' };
+function weatherLine(){
+  if(W.level===0||S.over) return '';
+  var w=W.last;
+  if(!w) return '';
+  if(W.level===1){
+    if(w.P===0&&w.F===0) return '🌧 Гроза';
+    if(w.F===0&&w.T===0) return '☀️ Ясно';
+    return '🌫 Туман — есть ходы, которые не назвать чистыми';
+  }
+  var base = SKY_RU[w.sky]||'';
+  if(W.level===3) base += ' · продуктивных: '+w.P+', тупиковых: '+w.T+(w.F>0?', в тумане: '+w.F:'');
+  if(W.level===4) base += ' · П'+w.P+' Т'+w.T+(w.F>0?' Н'+w.F:'');
+  return base;
+}
+
+// ===== СОСТОЯНИЕ =====
+var S = { R:8, C:8, live:null, burned:[], knight:null, mode:'8x8', over:false, degrees:false, second:false, animating:false, fatalCell:null };
+/* P25 */ var SNAP = { knight:null, queen:null };
+var D = { active:false, R:8, C:8, liveMask:null, anchors:[], hypos:{}, lens:null, lensMode:false, showDash:true, pickCell:null, degreesOn:false, secondOn:false, level:'amateur', won:false, notes:{}, pickMode:'hypo', pickSnapshot:[] };
+
+function clampInt(v, lo, hi){ v = parseInt(v,10); if(isNaN(v)) v = lo; return Math.max(lo, Math.min(hi, v)); }
+
+function clampParams(Rq, Cq, Uq){
+  Rq = clampInt(Rq,5,12); Cq = clampInt(Cq,5,12);
+  if(Rq*Cq > 64){
+    if(Rq >= Cq){ Cq = Math.max(5, Math.floor(64/Rq)); if(Rq*Cq>64) Cq=Math.max(5,Math.floor(64/Rq)); }
+    else { Rq = Math.max(5, Math.floor(64/Cq)); if(Rq*Cq>64) Rq=Math.max(5,Math.floor(64/Cq)); }
+    if(Rq*Cq > 64){ var sm = Math.min(Rq,Cq); Rq = sm; Cq = Math.max(5, Math.floor(64/sm)); }
+  }
+  var maxU = Rq*Cq - 10;
+  Uq = clampInt(Uq, 0, maxU);
+  return {R:Rq, C:Cq, U:Uq};
+}
+
+function buildBoard(R, C, U){ S.fatalCell = null; S.animating = false;
+  var g = generateCustom(R, C, U, {retry:80, budget:50000});
+  if(!g.ok) return null;
+  S.R = R; S.C = C;
+  S.live = new Uint8Array(R*C);
+  for(var k=0;k<R*C;k++) S.live[k] = g.liveMask[k];
+  S.total = liveCountOf(S.live);
+  S.burned = [];
+  S.knight = { r: Math.floor(g.start/C), c: g.start%C, k: g.start };
+  S.mode = 'custom';
+  S.over = false;
+  W.cache.clear(); W.lastKey=null; W.lastRes=null; /* P39C: сброс dirty-кэша */
+  /* P25 */ snapKnight();
+  return true;
+}
+
+function buildPreset(R){
+  var ok = buildBoard(R, R, 0);
+  if(ok){ S.mode = String(R); /* P25 */ snapKnight(); }
+  return ok;
+}
+
+/* P25 */ function snapKnight(){
+  SNAP.knight = { R:S.R, C:S.C, live:S.live.slice(), knight:S.knight.k, total:S.total, mode:S.mode };
+}
+/* P25 */ function restoreKnight(){
+  var s = SNAP.knight; if(!s) return false;
+  S.R = s.R; S.C = s.C;
+  S.live = s.live.slice();
+  S.total = s.total;
+  S.burned = [];
+  S.knight = { r: Math.floor(s.knight/s.C), c: s.knight%s.C, k: s.knight };
+  S.over = false;
+  W.cache.clear(); W.lastKey=null; W.lastRes=null; /* P39C: сброс dirty-кэша */
+  return true;
+}
+
+function canMoveTo(r, c){
+  if(S.over) return false;
+  if(r<0||r>=S.R||c<0||c>=S.C) return false;
+  var k = r*S.C + c;
+  if(!S.live[k]) return false;
+  var dr = Math.abs(r - S.knight.r), dc = Math.abs(c - S.knight.c);
+  return (dr===1&&dc===2)||(dr===2&&dc===1);
+}
+
+function moveTo(r, c){
+  if(!canMoveTo(r,c)) return false;
+  S.live[S.knight.k] = 0; // клетка под конём выжигается при уходе
+  S.burned.push({r:S.knight.r, c:S.knight.c, n:S.burned.length+1});
+  S.knight = { r:r, c:c, k:r*S.C+c };
+  // победа: осталась единственная живая клетка — та, на которой стоит конь
+  if(liveCount() === 1) S.over = true;
+  return true;
+}
+
+function undoMove(){
+  if(!S.burned.length) return false;
+  var last = S.burned.pop();
+  S.live[last.r*S.C+last.c] = 1;
+  S.knight = { r:last.r, c:last.c, k:last.r*S.C+last.c };
+  S.over = false;
+  return true;
+}
+
+function checkPosition(){
+  var liveMask = new Uint8Array(S.R*S.C);
+  for(var k=0;k<S.R*S.C;k++) liveMask[k] = S.live[k] ? 1 : 0;
+  var cached = W.cache.get(weatherKey(S.R,S.C,S.knight.k,liveMask));
+  if(cached==='dead') return {verdict:'dead'};
+  var res = solve(S.R, S.C, S.knight.k, liveMask, 2000000);
+  if(res.path) return {verdict:'solvable', path: res.path};
+  if(res.verdict==='dead') W.cache.set(weatherKey(S.R,S.C,S.knight.k,liveMask),'dead');
+  if(res.verdict === 'budget') return {verdict:'budget'};
+  return {verdict:'dead'};
+}
+
+function toSolvable(){
+  var v0 = checkPosition();
+  if(v0.verdict === 'solvable' || v0.verdict === 'budget') return true;
+  // откатываем ходы, пока позиция не станет решаемой (или не кончатся ходы)
+  var guard = 200;
+  while(S.burned.length && guard-- > 0){
+    undoMove();
+    var v = checkPosition();
+    if(v.verdict === 'solvable' || v.verdict === 'budget') return true;
+  }
+  return false;
+}
+
+function liveCount(){
+  var n = 0; for(var k=0;k<S.R*S.C;k++) if(S.live[k]) n++;
+  return n;
+}
+function liveCountOf(m){
+  var n = 0; for(var k=0;k<m.length;k++) if(m[k]) n++;
+  return n;
+}
+
+// ===== РЕНДЕР И СОБЫТИЯ =====
+function el(id){ return document.getElementById(id); }
+
+function render(){
+  el('board').style.display = ''; /* P23 */
+  if(Q.piece === 'queen'){ qRender(); return; }
+  if(D.active){ renderDet(); return; }
+  var board = el('board');
+  board.innerHTML = '';
+  board.style.gridTemplateColumns = 'repeat(' + S.C + ', 1fr)';
+  W.last = (W.level>0 && !S.over && S.knight) ? classifyMoves() : null;
+  var avail = {};
+  if(!S.over){
+    var moves = MOVES;   /* P40C */
+    for(var m of moves){
+      var nr = S.knight.r+m[0], nc = S.knight.c+m[1];
+      if(nr>=0&&nr<S.R&&nc>=0&&nc<S.C&&S.live[nr*S.C+nc]) avail[nr*S.C+nc]=1;
+    }
+  }
+  for(var r=0;r<S.R;r++) for(var c=0;c<S.C;c++){
+    var k = r*S.C+c;
+    var d = document.createElement('div');
+    d.className = 'cell';
+    d.setAttribute('data-k', k);
+        if(!S.live[k]){ d.classList.add('wall'); }
+    var bn = null;
+    for(var b of S.burned) if(b.r*S.C+b.c === k){ bn = b; break; }
+    if(bn){ d.classList.add('burned'); d.textContent = bn.n; }
+    if(S.fatalCell && S.fatalCell.r === r && S.fatalCell.c === c){
+      var bt = document.createElement('div'); bt.className = 'bolt'; bt.textContent = '⚡'; d.appendChild(bt);
+    }
+    if(S.knight && S.knight.k === k){ d.classList.add('knight'); d.textContent = '♞'; }
+    if(avail[k]){
+      d.classList.add('avail');
+      if(W.level===4 && W.last && W.last.cells){
+        var wst = W.last.cells[k];
+        if(wst==='P') d.classList.add('movep');
+        else if(wst==='T') d.classList.add('movet');
+        else { d.classList.add('movef'); d.title = 'Туман: не проверено за отведённое время'; }
+      }
+    }
+    if(avail[k] && S.degrees){
+      var deg = onwardDegree(S.R,S.C,k,infoMask(),null);
+      var db = document.createElement('div');
+      db.className = 'deg-badge';
+      db.textContent = deg;
+      d.appendChild(db);
+    }
+    if(avail[k] && S.second){
+      d.addEventListener('mouseenter', onHoverOn);
+      d.addEventListener('mouseleave', onHoverOff);
+    }
+    d.addEventListener('click', onCell);
+    board.appendChild(d);
+  }
+  el('progress').textContent = 'Пройдено: ' + S.burned.length + ' / ' + (S.total || liveCount());
+  el('footer').textContent = 'Поле ' + S.C + '×' + S.R + ': ' + (S.total || liveCount()) + ' доступных клеток';
+  var st = el('status');
+  st.textContent = S.over ? '🏆 Победа — все клетки пройдены!' : '';
+  st.className = 'status' + (S.over ? ' ok' : '');
+  el('status2').textContent = Q.piece === 'queen' ? '' : weatherLine(); /* P24 */
+}
+
+function onCell(e){
+  var k = parseInt(e.currentTarget.getAttribute('data-k'), 10);
+  var r = Math.floor(k/S.C), c = k%S.C;
+  if(D.active){ detCellClick(k); return; }
+  if(S.animating) return;
+  S.fatalCell = null;
+  if(Q.piece === 'queen'){ qCellClick(k); return; }
+  if(canMoveTo(r,c)){ moveTo(r,c); render(); }
+}
+
+var hoverFx = [];
+function onHoverOn(e){
+  if(!S.second) return;
+  var k = parseInt(e.currentTarget.getAttribute('data-k'),10);
+  var lm = infoMask(); lm[k] = 0;
+  var list = onwardMoves(S.R,S.C,k,lm,null);
+  var board = el('board');
+  for(var i=0;i<list.length;i++){
+    var w = list[i], cell = board.children[w];
+    cell.classList.add('onward');
+    if(S.degrees){
+      var db = document.createElement('div');
+      db.className = 'deg-badge';
+      db.textContent = onwardDegree(S.R,S.C,w,lm,null);
+      cell.appendChild(db);
+      hoverFx.push(db);
+    }
+  }
+}
+function onHoverOff(e){
+  for(var i=0;i<hoverFx.length;i++) hoverFx[i].remove();
+  hoverFx = [];
+  var cells = el('board').children;
+  for(var i2=0;i2<cells.length;i2++) cells[i2].classList.remove('onward');
+}
+function setStatus(msg, cls){
+  var st = el('status');
+  st.textContent = msg;
+  st.className = 'status ' + (cls||'');
+}
+
+function selectSize(name){
+  S.mode = name;
+  var isCustom = (name === 'custom');
+  el('custom-panel').style.display = isCustom ? 'flex' : 'none';
+  var btns = document.querySelectorAll('.size-btn');
+  for(var b of btns) b.classList.toggle('active', b.getAttribute('data-size') === name);
+  if(Q.piece === 'queen'){
+    el('custom-panel').style.display = 'none';
+    el('q-levels').style.display = 'none';
+    if(D.active) detSetMode(false);
+    qBuild(name);
+    return;
+  }
+  if(D.active){ if(detBuild()){ render(); setStatus('Новое дело: размеры изменены.',''); } return; }
+  if(!isCustom){ buildPreset(parseInt(name,10)); render(); setStatus('',''); }
+  else { buildCustom(); } /* P21: возврат в коня восстанавливает поле и в режиме 'Произвольное' */
+}
+
+function buildCustom(){
+  if(Q.piece === 'queen'){ qBuild('custom'); return; }
+  var p = clampParams(el('inR').value, el('inC').value, el('inU').value);
+  el('inR').value = p.R; el('inC').value = p.C; el('inU').value = p.U;
+  if(D.active){ if(detBuild(p.R, p.C, p.U)){ render(); setStatus('Новое дело составлено.',''); } return; }
+  if(!buildBoard(p.R, p.C, p.U)){ setStatus('Не удалось построить поле — попробуйте ещё раз.','err'); return; }
+  render(); setStatus('','');
+}
+
+function doCheck(){
+  if(Q.piece === 'queen'){ qDoCheck(); return; }
+  if(D.active){ detDoCheck(); return; }
+  var v = checkPosition();
+  if(v.verdict === 'solvable') setStatus('✓ Решаемо — путь есть.', 'ok');
+  else if(v.verdict === 'dead'){
+    var fi = fatalMoveIndex();
+    if(fi > 0){ S.fatalCell = { r: S.burned[fi-1].r, c: S.burned[fi-1].c }; render(); setStatus('✗ Тупик — решения нет. ⚡ Роковой ход: ' + fi + '.', 'err'); }
+    else setStatus('✗ Тупик — решения нет.', 'err');
+  }
+  else setStatus('Проверка не завершилась — позиция слишком сложная. Попробуйте ещё раз.', 'warn');
+}
+
+var REPLAY_MS = 500;
+function fatalMoveIndex(){
+  if(!S.burned.length) return -1;
+  if(checkPosition().verdict !== 'dead') return -1;
+  var N = S.burned.length;
+  var sLive = S.live, sKnight = S.knight, sBurned = S.burned;
+  var baseLive = sLive.slice();
+  var solvAt = function(k){
+    var m = baseLive.slice();
+    for(var i=k;i<N;i++){ var b = sBurned[i]; m[b.r*S.C+b.c] = 1; }
+    S.live = m;
+    S.knight = (k < N) ? { r:sBurned[k].r, c:sBurned[k].c, k:sBurned[k].r*S.C+sBurned[k].c } : { r:sKnight.r, c:sKnight.c, k:sKnight.k };
+    S.burned = sBurned.slice(0,k);
+    return checkPosition();
+  };
+  var lo=1, hi=N, res=-1;
+  while(lo<=hi){
+    var mid=(lo+hi)>>1;
+    if(solvAt(mid).verdict==='dead'){ res=mid; hi=mid-1; } else lo=mid+1;
+  }
+  S.live=sLive; S.knight=sKnight; S.burned=sBurned;
+  return res;
+}
+function doReplay(){
+  if(D.active || S.animating) return;
+  if(!S.burned.length){ setStatus('Маршрут пуст — повторять нечего.', ''); return; }
+  S.animating = true;
+  var board = el('board'), seq = S.burned, realK = S.knight.k;
+  for(var i=0;i<seq.length;i++){
+    var d = board.children[seq[i].r*S.C+seq[i].c];
+    d.classList.add('rep-seq');
+    d.classList.add('rep-dim');
+    d.style.animationDelay = (i*REPLAY_MS)+'ms';
+  }
+  var vis = board.children[realK];
+  function step(i){
+    if(!S.animating) return;
+    vis.classList.remove('knight');
+    if(i < seq.length){
+      vis = board.children[seq[i].r*S.C+seq[i].c];
+      vis.classList.add('knight');
+      setTimeout(function(){ step(i+1); }, REPLAY_MS);
+    } else {
+      board.children[realK].classList.add('knight');
+      S.animating = false;
+      for(var j=0;j<seq.length;j++){
+        var d2 = board.children[seq[j].r*S.C+seq[j].c];
+        d2.classList.remove('rep-seq'); d2.classList.remove('rep-dim'); d2.style.animationDelay = '';
+      }
+      setStatus('Повтор маршрута завершён.', '');
+    }
+  }
+  step(0);
+}
+function doToSolvable(){
+  if(S.animating) return;
+  var v0 = checkPosition();
+  if(v0.verdict === 'solvable' || v0.verdict === 'budget'){ setStatus('Роковой точки нет — позиция уже решаема.', ''); return; }
+  var fi = fatalMoveIndex();
+  if(fi < 0){ toSolvable(); render(); setStatus('Решаемой позиции на этом пути нет.','err'); return; }
+  S.fatalCell = { r: S.burned[fi-1].r, c: S.burned[fi-1].c };
+  S.animating = true;
+  var target = fi - 1;
+  function tick(){
+    if(!S.animating) return;
+    if(S.burned.length > target){
+      undoMove(); render();
+      setStatus('Возврат к роковой точке… осталось ходов: ' + (S.burned.length - target), '');
+      setTimeout(tick, REPLAY_MS);
+    } else {
+      S.animating = false; render();
+      setStatus('Роковая точка: ход ' + fi + ' — молния на клетке. Дальше этот ход не повторяйте.', 'warn');
+    }
+  }
+  tick();
+}
+
+function doRestart(){ S.fatalCell = null; S.animating = false; /* P25 */
+  if(Q.piece === 'queen'){ Q.replaying = false; /* P31 */ /* P25 */
+    if(restoreQueen()){ render(); setStatus('Карта восстановлена с начала.', ''); }
+    else if(Q.q && Q.q.grid){ qBuild(S.mode); } /* P25 */
+    else { setStatus('Выберите уровень сложности.', 'warn'); } /* P25 */
+    return;
+  }
+  if(D.active){ detNewCase(); return; }
+  if(restoreKnight()){ render(); setStatus('Карта восстановлена. Путь коня сброшен.', ''); return; } /* P25 */
+  if(S.mode === 'custom'){
+    var R = S.R, C = S.C;
+    var u = R*C - liveCount();
+    if(!buildBoard(R, C, u)) setStatus('Не удалось построить поле — попробуйте ещё раз.','err');
+  } else {
+    buildPreset(parseInt(S.mode,10));
+  }
+  render(); setStatus('','');
+}
+
+
+// ===== РЕЖИМ ДЕТЕКТИВА: дело, линза, гипотезы, проверка, пунктир =====
+function detParams(pR, pC, pU){
+  if(pR && pC) return { R:pR, C:pC, U:clampInt(pU, 0, pR*pC-10) };
+  var R = S.R, C = S.C, U = 0;
+  if(S.mode === 'custom'){ U = R*C - liveCount(); }
+  else { R = parseInt(S.mode,10); C = R; U = 0; }
+  return { R:R, C:C, U:U };
+}
+function detBuild(pR, pC, pU){
+  var p = detParams(pR, pC, pU);
+  var liveApprox = p.R*p.C - p.U;
+  var gOpts = { minAnchors:2, countBudget:60000, finalBudget:300000, solveBudget:200000 };
+  if(D.level === 'novice'){ gOpts.minAnchors = Math.ceil(liveApprox*0.6); }
+  else if(D.level === 'amateur'){ gOpts.minAnchors = Math.ceil(liveApprox*0.42); }
+  else if(D.level === 'inspector'){ gOpts.minAnchors = Math.ceil(liveApprox*0.25); }
+  setStatus('Генерация дела (' + {novice:'Новичок',amateur:'Любитель',inspector:'Инспектор'}[D.level] + ')…', '');
+  var g = generateCase(p.R, p.C, p.U, gOpts);
+  if(!g.ok){ setStatus('Не удалось составить дело с единственным решением — попробуйте ещё раз.', 'err'); return false; }
+  D.active = true; D.R = p.R; D.C = p.C;
+  D.liveMask = g.liveMask; D.truePath = g.truePath; D.anchors = g.anchors;
+  D.hypos = {}; D.lens = null; D.lensMode = false; D.won = false;
+  detClearMenu(false);
+  el('btn-undo').style.display = 'none'; el('btn-solve').style.display = 'none';
+  el('btn-degrees').style.display = 'none'; el('btn-second').style.display = 'none'; el('btn-replay').style.display = 'none';
+  el('btn-lens').style.display = ''; el('btn-lens').classList.toggle('active', D.lensMode);
+  el('btn-clear').style.display = ''; el('btn-clear').classList.remove('active');
+  el('btn-dash').style.display = ''; el('btn-dash').classList.toggle('active', D.showDash);
+  el('diff-panel').style.display = 'flex';
+  D.pickCell = null; D.notes = {}; D.pickMode = 'hypo'; D.pickSnapshot = []; el('num-picker').style.display = 'none';
+  el('weather-level').parentNode.style.display = 'none';
+  return true;
+}
+function detExit(){
+  D.active = false; D.hypos = {}; D.lens = null; D.lensMode = false; D.won = false; D.notes = {}; D.pickMode = 'hypo'; D.pickSnapshot = [];
+  detClearMenu(false);
+  el('btn-undo').style.display = ''; el('btn-solve').style.display = '';
+  el('btn-degrees').style.display = ''; el('btn-second').style.display = ''; el('btn-replay').style.display = '';
+  el('btn-lens').style.display = 'none'; el('btn-clear').style.display = 'none';
+  el('btn-dash').style.display = 'none'; D.pickCell = null; el('num-picker').style.display = 'none';
+  el('diff-panel').style.display = 'none';
+  el('weather-level').parentNode.style.display = '';
+}
+function detSetMode(on){
+  if(on){
+    el('mode-classic').classList.remove('active');
+    el('mode-detective').classList.add('active');
+    if(!detBuild()){
+      el('mode-classic').classList.add('active');
+      el('mode-detective').classList.remove('active');
+      D.active = false;
+      return;
+    }
+    render(); setStatus('Дело составлено: маршрут единственный. Красные клетки — улики.', '');
+  } else {
+    el('mode-classic').classList.add('active');
+    el('mode-detective').classList.remove('active');
+    detExit();
+    if(S.mode === 'custom') buildCustom();
+    else buildPreset(parseInt(S.mode,10));
+    render(); setStatus('Классический режим.', '');
+  }
+}
+function detNewCase(){
+  if(detBuild()){ render(); setStatus('Новое дело составлено.', ''); }
+}
+function detToggleLensMode(){
+  D.lensMode = !D.lensMode;
+  if(!D.lensMode){ D.degreesOn = false; D.secondOn = false; }
+  el('btn-degrees').style.display = D.lensMode ? '' : 'none';
+  el('btn-second').style.display = D.lensMode ? '' : 'none';
+  el('btn-degrees').classList.toggle('active', D.degreesOn);
+  el('btn-second').classList.toggle('active', D.secondOn);
+  D.pickCell = null; el('num-picker').style.display = 'none';
+  render();
+ }
+function detClearMenu(show){ el('clear-menu').style.display = show ? 'flex' : 'none'; }
+function detToggleClearMenu(){ if(!D.active) return; detClearMenu(el('clear-menu').style.display === 'none'); }
+function detEraseWrong(){
+  if(D.lensMode) return;
+  var removed = 0, k;
+  for(k in D.hypos){ if(D.truePath[D.hypos[k]-1] !== +k){ delete D.hypos[k]; removed++; } }
+  render();
+  var w = detWinCheck();
+  if(!w) setStatus(removed ? ('Стёрто ошибочных гипотез: ' + removed + '.') : 'Ошибочных гипотез нет.', '');
+}
+function detClearHypos(){ if(D.lensMode) return; D.hypos = {}; D.pickCell = null; el('num-picker').style.display = 'none'; render(); setStatus('Гипотезы стёрты.', ''); }
+function detNextSlot(){
+  var used = {}, i;
+  for(var a of D.anchors) used[a.num] = 1;
+  for(var n in D.hypos) used[D.hypos[n]] = 1;
+  var live = 0;
+  for(var k=0;k<D.liveMask.length;k++) if(D.liveMask[k]) live++;
+  for(i=1;i<=live;i++) if(!used[i]) return i;
+  return null;
+}
+function detFreeNums(){
+  var used = {}, i, live = 0, out = [];
+  for(var a of D.anchors) used[a.num] = 1;
+  for(var n in D.hypos) used[D.hypos[n]] = 1;
+  for(var k=0;k<D.liveMask.length;k++) if(D.liveMask[k]) live++;
+  for(i=1;i<=live;i++) if(!used[i]) out.push(i);
+  return out;
+}
+function detSetPickMode(mode){
+  if(D.pickCell === null) return;
+  D.pickMode = mode;
+  el('pick-mode-hypo').classList.toggle('active', mode === 'hypo');
+  el('pick-mode-notes').classList.toggle('active', mode === 'notes');
+  el('num-picker-done').style.display = (mode === 'notes') ? '' : 'none';
+  detShowPicker();
+}
+function detShowPicker(){
+  var list = el('num-picker-list');
+  list.innerHTML = '';
+  var nums = detFreeNums(), suggest = detNextSlot(), mine = (D.pickMode === 'notes' && D.pickCell !== null && D.notes[D.pickCell]) ? D.notes[D.pickCell] : [];
+  if(nums.length === 0){ setStatus('Все номера заняты якорями и гипотезами.', 'warn'); return; }
+  for(var i=0;i<nums.length;i++){
+    (function(num){
+      var b = document.createElement('button');
+      b.className = 'ctl num-pick-btn' + (((D.pickMode !== 'notes' && num === suggest) || mine.indexOf(num) >= 0) ? ' active' : '');
+      b.textContent = num;
+      b.addEventListener('click', function(){ if(D.pickMode === 'notes'){ detToggleNote(num); } else { detPickNum(num); } });
+      list.appendChild(b);
+    })(nums[i]);
+  }
+  el('num-picker').style.display = '';
+  setStatus(D.pickMode === 'notes' ? 'Заметки: до четырёх номеров, отжимайте чтобы убрать, кнопка закрывает окно.' : 'Выберите номер для гипотезы на выбранной клетке.', '');
+}
+function detWinCheck(){
+  if(!D.active || D.won) return false;
+  var occ = detOccupied();
+  for(var k=0;k<D.liveMask.length;k++) if(D.liveMask[k] && !occ[k]) return false;
+  var v = detCheckVerdict(D.R, D.C, D.liveMask, D.anchors, D.hypos, 300000);
+  if(v.verdict !== 'true') return false;
+  D.won = true; D.pickCell = null;
+  el('num-picker').style.display = 'none';
+  setStatus('🏆 Победа — маршрут раскрыт! Все клетки помечены верно.', 'ok');
+  render();
+  return true;
+}
+function detPickNum(num){
+  if(D.pickCell === null || D.lensMode) return;
+  var c = D.pickCell;
+  delete D.notes[c];
+  D.hypos[c] = num;
+  for(var kk in D.notes){
+    var arr = D.notes[kk], idx = arr.indexOf(num);
+    if(idx >= 0){ arr.splice(idx, 1); if(arr.length === 0) delete D.notes[kk]; }
+  }
+  D.pickCell = null; el('num-picker').style.display = 'none';
+  render();
+  detWinCheck();
+}
+function detToggleNote(num){
+  if(D.pickCell === null || D.lensMode) return;
+  var c = D.pickCell;
+  if(!D.notes[c]) D.notes[c] = [];
+  var arr = D.notes[c], idx = arr.indexOf(num);
+  if(idx >= 0){ arr.splice(idx, 1); if(arr.length === 0) delete D.notes[c]; }
+  else {
+    if(arr.length >= 4){ setStatus('В заметках не больше четырёх номеров.', 'warn'); return; }
+    arr.push(num);
+  }
+  detShowPicker(); render();
+}
+function detPickDone(){ D.pickCell = null; el('num-picker').style.display = 'none'; render(); }
+function detPickCancel(){
+  if(D.pickCell !== null){
+    if(D.pickSnapshot && D.pickSnapshot.length){ D.notes[D.pickCell] = D.pickSnapshot.slice(); }
+    else { delete D.notes[D.pickCell]; }
+  }
+  D.pickCell = null; el('num-picker').style.display = 'none'; render();
+}
+function detClosePicker(){ D.pickCell = null; el('num-picker').style.display = 'none'; }
+function detOccupied(){
+  var occ = {}, i;
+  for(i=0;i<D.anchors.length;i++) occ[D.anchors[i].k] = 1;
+  for(var h in D.hypos) occ[parseInt(h,10)] = 1;
+  return occ;
+}
+function detDegree(k){
+  var occ = detOccupied();
+  var r0 = Math.floor(k/D.C), c0 = k%D.C, cnt = 0;
+  var mv = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+  for(var i=0;i<8;i++){
+    var nr = r0+mv[i][0], nc = c0+mv[i][1];
+    if(nr<0||nr>=D.R||nc<0||nc>=D.C) continue;
+    var w = nr*D.C+nc;
+    if(D.liveMask[w] && !occ[w]) cnt++;
+  }
+  return cnt;
+}
+var detHoverFx = [];
+function detHoverOn(e){
+  if(!D.lensMode || !D.secondOn || D.lens === null) return;
+  var k = parseInt(e.currentTarget.getAttribute('data-k'),10);
+  var occ = detOccupied();
+  var lm = new Uint8Array(D.liveMask.length);
+  for(var i=0;i<D.liveMask.length;i++) lm[i] = D.liveMask[i] ? 1 : 0;
+  for(var o in occ) lm[o] = 0;
+  lm[D.lens] = 0; lm[k] = 0;
+  var list = onwardMoves(D.R, D.C, k, lm, null);
+  var board = el('board');
+  for(var j=0;j<list.length;j++){
+    var w = list[j], cell = board.children[w];
+    cell.classList.add('onward');
+    if(D.degreesOn){
+      var occ2 = detOccupied();
+      var d = detDegreeLocal(w, occ2, k);
+      var db = document.createElement('div');
+      db.className = 'deg-badge';
+      db.textContent = d;
+      cell.appendChild(db);
+      detHoverFx.push(db);
+    }
+  }
+}
+function detDegreeLocal(k, occ, exclude){
+  var r0 = Math.floor(k/D.C), c0 = k%D.C, cnt = 0;
+  var mv = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+  for(var i=0;i<8;i++){
+    var nr = r0+mv[i][0], nc = c0+mv[i][1];
+    if(nr<0||nr>=D.R||nc<0||nc>=D.C) continue;
+    var w = nr*D.C+nc;
+    if(D.liveMask[w] && !occ[w] && w !== exclude) cnt++;
+  }
+  return cnt;
+}
+function detHoverOff(e){
+  for(var i=0;i<detHoverFx.length;i++) detHoverFx[i].remove();
+  detHoverFx = [];
+  var cells = el('board').children;
+  for(var i2=0;i2<cells.length;i2++) cells[i2].classList.remove('onward');
+}
+function detCellClick(k){
+  if(D.won) return;
+  if(D.lensMode){
+    if(D.liveMask[k]) D.lens = k;
+    render(); return;
+  }
+  if(!D.liveMask[k]) return;
+  for(var a of D.anchors) if(a.k === k) return;
+  if(D.hypos[k] !== undefined){ delete D.hypos[k]; detClosePicker(); render(); return; }
+  D.pickCell = k;
+  D.pickSnapshot = (D.notes[k] ? D.notes[k].slice() : []);
+  detSetPickMode(D.notes[k] && D.notes[k].length ? 'notes' : 'hypo');
+  return;
+}
+function detCheckVerdict(R, C, liveMask, anchors, hypos, budget){
+  var all = anchors.slice();
+  for(var k in hypos) all.push({ k:parseInt(k,10), num:hypos[k] });
+  var maps0 = buildAnchorMaps(R, C, liveMask, all);
+  if(!maps0) return { verdict:'contra' };
+  var N = R*C, starts = [], s;
+  if(maps0.numToCell[1] >= 0) starts = [maps0.numToCell[1]];
+  else for(s=0;s<N;s++) if(liveMask[s]) starts.push(s);
+  var fog = false;
+  for(var i=0;i<starts.length;i++){
+    var r = solveAnchored(R, C, starts[i], liveMask, all, budget);
+    if(r.verdict === 'solvable') return { verdict:'true', path:r.path };
+    if(r.verdict === 'budget') fog = true;
+  }
+  return fog ? { verdict:'fog' } : { verdict:'contra' };
+}
+function detDoCheck(){
+  if(detWinCheck()) return;
+  var v = detCheckVerdict(D.R, D.C, D.liveMask, D.anchors, D.hypos, 300000);
+  if(v.verdict === 'true') setStatus('✓ Истина: единственный маршрут дела удовлетворяет гипотезам.', 'ok');
+  else if(v.verdict === 'contra') setStatus('✗ Противоречие: при этих гипотезах маршрут построить нельзя.', 'err');
+  else setStatus('Туман: проверка не уложилась в бюджет — истина или противоречие неизвестны.', 'warn');
+}
+function renderDet(){
+  var board = el('board');
+  board.innerHTML = '';
+  board.style.gridTemplateColumns = 'repeat(' + D.C + ', 1fr)';
+  var chase = {};
+  if(D.lensMode && D.lens !== null){
+    var r0 = Math.floor(D.lens/D.C), c0 = D.lens % D.C;
+    var mv = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+    for(var m of mv){
+      var nr = r0+m[0], nc = c0+m[1];
+      if(nr>=0 && nr<D.R && nc>=0 && nc<D.C && D.liveMask[nr*D.C+nc]) chase[nr*D.C+nc] = 1;
+    }
+  }
+  for(var r=0;r<D.R;r++) for(var c=0;c<D.C;c++){
+    var k = r*D.C+c;
+    var d = document.createElement('div');
+    d.className = 'cell';
+    d.setAttribute('data-k', k);
+        if(!D.liveMask[k]){ d.classList.add('wall'); board.appendChild(d); continue; }
+    var anum = null, hnum = null, i;
+    for(i=0;i<D.anchors.length;i++) if(D.anchors[i].k === k) anum = D.anchors[i].num;
+    if(D.hypos[k] !== undefined) hnum = D.hypos[k];
+    if(anum !== null){ d.classList.add('anchor'); d.textContent = anum; }
+    else if(hnum !== null){ d.classList.add('hypo'); d.textContent = hnum; }
+    else if(D.notes[k] && D.notes[k].length){
+      d.classList.add('note');
+      for(var ni=0; ni<D.notes[k].length && ni<4; ni++){
+        var nn = document.createElement('div');
+        nn.className = 'note-num p' + (ni+1);
+        nn.textContent = D.notes[k][ni];
+        d.appendChild(nn);
+      }
+    }
+    if(chase[k]){
+      d.classList.add('detchase');
+      if(D.degreesOn){
+        var db = document.createElement('div');
+        db.className = 'deg-badge';
+        db.textContent = detDegree(k);
+        d.appendChild(db);
+      }
+      if(D.secondOn){
+        d.addEventListener('mouseenter', detHoverOn);
+        d.addEventListener('mouseleave', detHoverOff);
+      }
+    }
+    if(D.lensMode && D.lens === k){
+      if(anum !== null) d.classList.add('lens-on');
+      else { d.classList.add('lens'); d.textContent = '♞'; }
+    }
+    d.addEventListener('click', onCell);
+    board.appendChild(d);
+  }
+  drawDashes();
+  var nH = 0, live = 0, kk;
+  for(kk=0;kk<D.liveMask.length;kk++) if(D.liveMask[kk]) live++;
+  for(var h in D.hypos) nH++;
+  el('progress').textContent = 'Дело: улик ' + D.anchors.length + ' · гипотез ' + nH + (D.lensMode ? ' · линза активна: кликните по клетке' : '');
+  el('footer').textContent = 'Поле ' + D.C + '×' + D.R + ': ' + live + ' живых клеток · маршрут дела единственный';
+}
+function drawDashes(){
+  var board = el('board');
+  var old = document.getElementById('dash-svg');
+  if(old && old.parentNode) old.parentNode.removeChild(old);
+  if(!D.showDash) return;
+  var items = [];
+  for(var i=0;i<D.anchors.length;i++) items.push({ k:D.anchors[i].k, num:D.anchors[i].num });
+  for(var hk in D.hypos) items.push({ k:parseInt(hk,10), num:D.hypos[hk] });
+  if(items.length < 2) return;
+  items.sort(function(a,b){ return a.num - b.num; });
+  var rect = board.getBoundingClientRect();
+  var pad = 10, gap = 3;
+  var innerW = rect.width - 2*pad, innerH = rect.height - 2*pad;
+  var cw = (innerW - (D.C-1)*gap)/D.C, ch = (innerH - (D.R-1)*gap)/D.R;
+  var svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.id = 'dash-svg';
+  svg.setAttribute('width', rect.width); svg.setAttribute('height', rect.height);
+  svg.style.width = rect.width + 'px'; svg.style.height = rect.height + 'px';
+  var poly = document.createElementNS('http://www.w3.org/2000/svg','polyline');
+  var pts = [];
+  for(var j=0;j<items.length;j++){
+    var kk2 = items[j].k, rr = Math.floor(kk2/D.C), cc = kk2 % D.C;
+    pts.push((pad + cc*(cw+gap) + cw/2) + ',' + (pad + rr*(ch+gap) + ch/2));
+  }
+  poly.setAttribute('points', pts.join(' '));
+  poly.setAttribute('fill','none');
+  poly.setAttribute('stroke','#8fd0ff');
+  poly.setAttribute('stroke-width','2');
+  poly.setAttribute('stroke-dasharray','6,5');
+  svg.appendChild(poly);
+  if(!board.style.position) board.style.position = 'relative';
+  board.appendChild(svg);
+}
+
+// ===== РЕЖИМЫ/УПРАВЛЕНИЕ: переключение классика/детектив, подключение кнопок =====
+function initUI(){
+  var btns = document.querySelectorAll('.size-btn');
+  for(var b of btns) b.addEventListener('click', function(e){ selectSize(e.currentTarget.getAttribute('data-size')); });
+  el('btn-build').addEventListener('click', buildCustom);
+  el('q-mode-euler').addEventListener('click', function(){ qModeSet('euler'); }); /* P28 */
+  el('q-mode-corridor').addEventListener('click', function(){ qModeSet('corridor'); }); /* P28 */
+  el('btn-q-build').addEventListener('click', function(){ qCorrDefaults(); qBuild('custom'); }); /* P28 */
+  ['qR','qC'].forEach(function(id){ el(id).addEventListener('change', qCorrDefaults); }); /* P28 */
+  el('mode-classic').addEventListener('click', function(){ detSetMode(false); });
+  el('mode-detective').addEventListener('click', function(){ if(Q.piece === 'queen') return; detSetMode(true); }); /* P22 */
+  el('btn-lens').addEventListener('click', detToggleLensMode);
+  el('btn-clear').addEventListener('click', detToggleClearMenu);
+  el('clear-full').addEventListener('click', function(){ detClearMenu(false); detClearHypos(); });
+  el('clear-wrong').addEventListener('click', function(){ detClearMenu(false); detEraseWrong(); });
+  el('clear-cancel').addEventListener('click', function(){ detClearMenu(false); });
+  el('btn-dash').addEventListener('click', function(){
+    D.showDash = !D.showDash;
+    this.classList.toggle('active', D.showDash);
+    render();
+  });
+  el('num-picker-close').addEventListener('click', detPickCancel);
+  el('num-picker-done').addEventListener('click', detPickDone);
+  el('pick-mode-hypo').addEventListener('click', function(){ detSetPickMode('hypo'); });
+  el('pick-mode-notes').addEventListener('click', function(){ detSetPickMode('notes'); });
+  el('diff-level').addEventListener('change', function(e){ D.level = e.target.value; detNewCase(); });
+  el('btn-check').addEventListener('click', doCheck);
+  el('btn-solve').addEventListener('click', function(){ if(Q.piece === 'queen'){ qToSolvable(); } else { doToSolvable(); } }); /* P31 */
+  el('btn-replay').addEventListener('click', function(){ if(Q.piece === 'queen'){ qReplay(); } else { doReplay(); } }); /* P31 */
+  el('btn-restart').addEventListener('click', doRestart);
+  el('btn-degrees').addEventListener('click', function(){ if(D.active){ D.degreesOn = !D.degreesOn; this.classList.toggle('active', D.degreesOn); render(); return; } S.degrees = !S.degrees; this.classList.toggle('active', S.degrees); render(); });
+  el('btn-second').addEventListener('click', function(){ if(D.active){ D.secondOn = !D.secondOn; this.classList.toggle('active', D.secondOn); detHoverOff(); render(); return; } S.second = !S.second; this.classList.toggle('active', S.second); render(); });
+  el('btn-undo').addEventListener('click', function(){ if(S.animating) return; S.fatalCell = null; if(Q.piece === 'queen'){ qUndo(); render(); return; } undoMove(); render(); });
+  var applyClamp = function(){
+    var p = clampParams(el('inR').value, el('inC').value, el('inU').value);
+    el('inR').value = p.R; el('inC').value = p.C; el('inU').value = p.U;
+  };
+  ['inR','inC','inU'].forEach(function(id){ el(id).addEventListener('change', applyClamp); });
+  el('weather-level').addEventListener('change', function(e){ W.level = parseInt(e.target.value,10); render(); });
+    el('piece-knight').addEventListener('click', function(){ qSetPiece('knight'); });
+    el('piece-queen').addEventListener('click', function(){ qSetPiece('queen'); });
+    el('btn-impossible').addEventListener('click', qDoImpossible);
+    Array.prototype.forEach.call(document.querySelectorAll('.q-level'), function(b){
+      b.addEventListener('click', function(){ qLevelBuild(b.getAttribute('data-lvl')); }); /* P19 */
+    });
+  selectSize('8');
+}
+
+
+/* ================= ФЕРЗЬ: выжженные мосты ================= */
+var Q = { piece: 'knight', q: null };
+function qEnsure(){ if(!Q.q) Q.q = { R:7, C:7, K:4, mode:'euler', uns:true, grid:null, nodes:null, edges:null, slides:null, burnedCells:null, pos:-1, start:-1, hist:[], over:false, unsolvable:false, slidesSol:null }; }
+function qClampNum(v, a, b, d){ v = parseInt(v, 10); if(isNaN(v)) return d; return Math.max(a, Math.min(b, v)); }
+/* P37: qLimVals удалён — мёртвый код (итерация 1) */
+function qSizeDefaults(name){
+  var R = 7, C = 7, W = 0, M = 5, N = 7;
+  if(name !== 'custom'){
+    var n = parseInt(name, 10); R = n; C = n; M = (n >= 8) ? 6 : 5; N = M + 2;
+  } else { /* P28: только высота/ширина/вода, режим всегда коридор */
+    R = qClampNum(el('qR').value, 5, 12, 7);
+    C = qClampNum(el('qC').value, 5, 12, 7);
+    var wMin = Math.ceil(R * C * 0.25), wMax = Math.floor(R * C * 0.75); /* P28: пол воды 25% площади */
+    var wHard = Math.min(wMax, Math.max(wMin, Math.floor(R * C * 0.4))); /* P30: хардкор-дефолт 40% площади */
+    var Wc = qClampNum(el('qW').value, wMin, wMax, wHard);
+    if(Wc < wMin) Wc = wMin; if(Wc > wMax) Wc = wMax;
+    el('qR').value = R; el('qC').value = C; el('qW').value = Wc; /* P28: обратная запись */
+    return { R:R, C:C, W:Wc, M:0, N:0 };
+  }
+  return { R:R, C:C, W:W, M:M, N:N };
+}
+/* parts2_b.js — генератор «Выжженный путь», патч итерации 2b (калибровка).
+   База: P26_1c (кандидат 3). Патчи 2a: скоринговый рост (near*2+коридоры*3, топ-3),
+   добор на голоде в fillPhase, приём попытки от nMin, финальный топ-ап после починки,
+   новый фильтр сложности qTrailDifficulty (решатель с возвратами, бюджет 4000).
+2b: wantUnsP 0.13/0.125/0.08 по формуле реализованной доли, gate 0/1/2 без изменений. */
+
+function qShuffle(a){ for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
+function qMarkCells(e, usedCells){ for(var i=0;i<e.cells.length;i++) usedCells[e.cells[i]] = 1; }
+function qCellsOverlap(e, usedCells){ for(var i=0;i<e.cells.length;i++) if(usedCells[e.cells[i]]) return true; return false; }
+function qOddList(degree){ var out=[]; for(var i=0;i<degree.length;i++) if(degree[i]%2) out.push(i); return out; }
+
+function qWaterMask(R, C, W, tries){
+  var area = R*C;
+  if(W <= 0){ var m0 = []; for(var r=0;r<R;r++){ var row = []; for(var c=0;c<C;c++) row.push(false); m0.push(row); } return m0; }
+  if(W >= area) return null;
+  while(tries-- > 0){
+    var m = [], idx = [];
+    for(var r2=0;r2<R;r2++){ var row2 = []; for(var c2=0;c2<C;c2++) row2.push(false); m.push(row2); }
+    for(var k=0;k<area;k++) idx.push(k);
+    qShuffle(idx);
+    for(var k2=0;k2<W;k2++){ var t = idx[k2]; m[Math.floor(t/C)][t%C] = true; }
+    var seen = [], st = [], start = null, cnt = 0;
+    for(var r3=0;r3<R;r3++){ var srow = []; for(var c3=0;c3<C;c3++) srow.push(false); seen.push(srow); }
+    for(var r4=0;r4<R && !start;r4++) for(var c4=0;c4<C;c4++) if(!m[r4][c4]){ start = [r4,c4]; break; }
+    if(!start) continue;
+    seen[start[0]][start[1]] = true; st.push(start); cnt = 1;
+    var d4 = [[1,0],[-1,0],[0,1],[0,-1]];
+    while(st.length){
+      var p = st.pop();
+      for(var d=0;d<4;d++){
+        var nr = p[0]+d4[d][0], nc = p[1]+d4[d][1];
+        if(nr<0 || nr>=R || nc<0 || nc>=C) continue;
+        if(m[nr][nc] || seen[nr][nc]) continue;
+        seen[nr][nc] = true; cnt++; st.push([nr,nc]);
+      }
+    }
+    if(cnt === area - W) return m;
+  }
+  return null;
+}
+/* P37: qFeasible удалён — мёртвый код (итерация 1) */
+/* P37: qHamPath удалён — мёртвый код (итерация 1) */
+var qNodePool = null;
+function qGenEuler(R, C, W, M, N){
+  if(!qNodePool || qNodePool.R !== R || qNodePool.C !== C || qNodePool.M !== M){
+    var op = [];
+    for(var pr=1; pr<=R-2; pr+=2) for(var pc=1; pc<=C-2; pc+=2) op.push({ r:pr, c:pc });
+    var pool = op;
+    if(op.length < M){ pool = []; for(var pr2=0; pr2<=R-1; pr2+=2) for(var pc2=0; pc2<=C-1; pc2+=2) pool.push({ r:pr2, c:pc2 }); }
+    qNodePool = { R:R, C:C, M:M, list:pool };
+  }
+  var water = qWaterMask(R, C, W, 60);
+  if(!water){ water = qWaterMask(R, C, 0, 1); W = 0; }
+  for(var attempt=0; attempt<400; attempt++){
+    var nodes = [], tries = 0;
+    while(nodes.length < M && tries < 600){
+      tries++;
+      var pl = qNodePool.list, r, c, pick = false;
+      for(var pq=0; pq<pl.length*2 && !pick; pq++){
+        var pp = pl[Math.floor(Math.random()*pl.length)];
+        r = pp.r; c = pp.c;
+        if(water[r][c]) continue;
+        pick = true;
+      }
+      if(!pick) continue;
+      var ok = true;
+      for(var i=0;i<nodes.length;i++){ if(Math.max(Math.abs(nodes[i].r-r), Math.abs(nodes[i].c-c)) < 2){ ok=false; break; } }
+      if(ok) nodes.push({ r:r, c:c, k:r*C+c });
+    }
+    if(nodes.length < M) continue;
+    var cands = [];
+    for(var i=0;i<nodes.length;i++) for(var j=i+1;j<nodes.length;j++){
+      var a = nodes[i], b = nodes[j];
+      var dr = Math.sign(b.r-a.r), dc = Math.sign(b.c-a.c);
+      if(dr===0 && dc===0) continue;
+      if(dr!==0 && dc!==0) continue; /* P18: диагональные мосты запрещены */
+      var len = Math.max(Math.abs(b.r-a.r), Math.abs(b.c-a.c));
+      if(len < 2) continue;
+      var cells = [], good = true;
+      for(var s=1;s<len;s++){
+        var rr = a.r+dr*s, cc = a.c+dc*s;
+        if(water[rr][cc]){ good=false; break; }
+        for(var n2=0;n2<nodes.length;n2++){
+          if(n2===i || n2===j) continue;
+          if(nodes[n2].r===rr && nodes[n2].c===cc){ good=false; break; }
+        }
+        if(!good) break;
+        cells.push(rr*C+cc);
+      }
+      if(good) cands.push({ a:i, b:j, cells:cells, burned:false });
+    }
+    if(cands.length < M-1) continue;
+    var order = qShuffle(cands.slice());
+    var parent = []; for(var i=0;i<M;i++) parent.push(i);
+    function qf(x){ while(parent[x]!==x){ parent[x]=parent[parent[x]]; x=parent[x]; } return x; }
+    var edges = [], usedCells = {}, comps = M;
+    for(var oi=0; oi<order.length; oi++){
+      var e = order[oi];
+      if(comps === 1) break;
+      var ra = qf(e.a), rb = qf(e.b);
+      if(ra === rb) continue;
+      if(qCellsOverlap(e, usedCells)) continue;
+      parent[ra] = rb; edges.push(e); qMarkCells(e, usedCells); comps--;
+    }
+    if(comps !== 1) continue;
+    var degree = []; for(var i=0;i<M;i++) degree.push(0);
+    edges.forEach(function(e){ degree[e.a]++; degree[e.b]++; });
+    var wantUns = Math.random() < (R >= 8 ? 0.11 : 0.16);
+    var extras = qShuffle(order.filter(function(e){ return edges.indexOf(e) < 0; }));
+    var guard = 0;
+    while(!wantUns && qOddList(degree).length > 2 && guard < 10){
+      guard++;
+      var fixed = false;
+      for(var ei=0; ei<extras.length; ei++){
+        var e = extras[ei];
+        if(degree[e.a]%2===1 && degree[e.b]%2===1 && !qCellsOverlap(e, usedCells)){
+          edges.push(e); qMarkCells(e, usedCells); degree[e.a]++; degree[e.b]++; fixed = true; break;
+        }
+      }
+      if(!fixed) break;
+    }
+    var odd0 = qOddList(degree);
+    var uns = odd0.length > 2;
+    if(uns && !wantUns) continue;
+    var target = Math.min(N, Math.max(M + 2, edges.length + 2));
+    var guard2 = 0;
+    while(!uns && edges.length < target && guard2 < 30){
+      guard2++;
+      var added = false;
+      for(var ei=0; ei<extras.length; ei++){
+        var e = extras[ei];
+        if(edges.indexOf(e) >= 0 || qCellsOverlap(e, usedCells)) continue;
+        var d2 = degree.slice(); d2[e.a]++; d2[e.b]++;
+        if(qOddList(d2).length <= 2){ edges.push(e); qMarkCells(e, usedCells); degree[e.a]++; degree[e.b]++; added = true; break; }
+      }
+      if(!added) break;
+    }
+    if(wantUns && !uns){
+      var addedUns = 0;
+      for(var ei=0; ei<extras.length; ei++){
+        var e = extras[ei];
+        if(edges.indexOf(e) >= 0 || qCellsOverlap(e, usedCells)) continue;
+        if(degree[e.a]%2===0 && degree[e.b]%2===0){
+          edges.push(e); qMarkCells(e, usedCells); degree[e.a]++; degree[e.b]++; addedUns++;
+          if(qOddList(degree).length >= 4){ uns = true; break; }
+        }
+      }
+    }
+    var odd = qOddList(degree);
+    if(odd.length > 2 && !uns) continue;
+    var isUns = uns || odd.length > 2;
+    var grid = new Uint8Array(R*C);
+    for(var r=0;r<R;r++) for(var c=0;c<C;c++) if(water[r][c]) grid[r*C+c] = 3;
+    for(var i=0;i<nodes.length;i++) grid[nodes[i].k] = 2;
+    for(var ei=0; ei<edges.length; ei++){ var cs = edges[ei].cells; for(var ci=0;ci<cs.length;ci++) grid[cs[ci]] = 1; }
+    var startIdx = odd.length === 2 ? odd[0] : 0;
+    var startNode = odd.length === 2 ? nodes[odd[0]] : nodes[0];
+    var route = qEulerTrailFrom(nodes, edges, startIdx);
+    return { ok:true, grid:grid, nodes:nodes, edges:edges, odd:odd, unsolvable:isUns, start:startNode.k, route:route };
+  }
+  return { ok:false };
+}
+
+function qEulerTrailFrom(nodes, edges, startIdx){
+  var adj = []; for(var i=0;i<nodes.length;i++) adj.push([]);
+  edges.forEach(function(e, idx){ adj[e.a].push(idx); adj[e.b].push(idx); });
+  var used = []; for(var i=0;i<edges.length;i++) used.push(false);
+  var stack = [startIdx], out = [];
+  while(stack.length){
+    var v = stack[stack.length-1], f = -1;
+    for(var ai=0; ai<adj[v].length; ai++){ var ei = adj[v][ai]; if(!used[ei]){ f = ei; break; } }
+    if(f < 0){ out.push(v); stack.pop(); }
+    else { used[f] = true; var e = edges[f]; stack.push(e.a===v ? e.b : e.a); }
+  }
+  if(out.length !== edges.length+1) return null;
+  out.reverse();
+  var seq = []; for(var i=0;i<out.length;i++) seq.push(nodes[out[i]].k);
+  return seq;
+}
+
+function qLandOK(R, C, water, start){
+  // связность суши (8-соседство) вокруг рассеянной воды
+  var area = R * C, seen = new Uint8Array(area), st = [start], wcnt = 0, cnt = 1;
+  seen[start] = 1;
+  for(var k = 0; k < area; k++) if(water[k]) wcnt++;
+  while(st.length){
+    var kk = st.pop(), kr = Math.floor(kk / C), kc = kk % C;
+    for(var dr = -1; dr <= 1; dr++) for(var dc = -1; dc <= 1; dc++){
+      if(!dr && !dc) continue;
+      var nr = kr + dr, nc = kc + dc;
+      if(nr < 0 || nr >= R || nc < 0 || nc >= C) continue;
+      var nk = nr * C + nc;
+      if(water[nk] || seen[nk]) continue;
+      seen[nk] = 1; cnt++; st.push(nk);
+    }
+  }
+  return cnt === area - wcnt;
+}
+
+function qScatterWater(R, C, w, start){ /* P29: жадный maximin-разброс воды по всей доске; старт не заливаем, связность суши сохраняем */
+  var area = R * C, water = new Uint8Array(area);
+  var dist = new Int16Array(area);
+  var sr = Math.floor(start / C), sc = start % C;
+  for(var k1 = 0; k1 < area; k1++){
+    if(k1 === start) continue;
+    dist[k1] = Math.abs(Math.floor(k1 / C) - sr) + Math.abs((k1 % C) - sc);
+  }
+  var placed = 0, tries = 0;
+  while(placed < w){
+    if(++tries > 40 * area + 200) return null;
+    var bestD = -1, cands = [];
+    for(var k2 = 0; k2 < area; k2++){
+      if(water[k2] || k2 === start) continue;
+      if(dist[k2] > bestD){ bestD = dist[k2]; cands = [k2]; }
+      else if(dist[k2] === bestD) cands.push(k2);
+    }
+    if(!cands.length) return null;
+    var pick = cands[Math.floor(Math.random() * cands.length)];
+    water[pick] = 1;
+    if(!qLandOK(R, C, water, start)){ water[pick] = 0; continue; }
+    placed++;
+    var pr = Math.floor(pick / C), pc = pick % C;
+    for(var k3 = 0; k3 < area; k3++){
+      if(water[k3] || k3 === start) continue;
+      var d3 = Math.abs(Math.floor(k3 / C) - pr) + Math.abs((k3 % C) - pc);
+      if(d3 < dist[k3]) dist[k3] = d3;
+    }
+  }
+  return water;
+}
+
+function qKingPath(R, C, water, start, budget){
+  // гамильтонов путь короля (шаги ферзя по одной клетке) по свободным клеткам;
+  // Варнсдорф по динамической степени + случайный выбор среди минимальных, бэктрекинг с бюджетом
+  var area = R * C;
+  var d8 = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+  var used = new Uint8Array(area), deg = new Int8Array(area), need = 0;
+  for(var i = 0; i < area; i++){
+    if(water[i]){ deg[i] = -1; continue; }
+    need++;
+    var r = Math.floor(i / C), c = i % C, dc = 0;
+    for(var d = 0; d < 8; d++){
+      var nr = r + d8[d][0], nc = c + d8[d][1];
+      if(nr >= 0 && nr < R && nc >= 0 && nc < C && !water[nr * C + nc]) dc++;
+    }
+    deg[i] = dc;
+  }
+  if(need < 1) return null;
+  used[start] = 1; deg[start] = -1;
+  var sr = Math.floor(start / C), sc = start % C;
+  for(var d1 = 0; d1 < 8; d1++){
+    var nr1 = sr + d8[d1][0], nc1 = sc + d8[d1][1];
+    if(nr1 >= 0 && nr1 < R && nc1 >= 0 && nc1 < C && !water[nr1 * C + nc1] && !used[nr1 * C + nc1]) deg[nr1 * C + nc1]--;
+  }
+  var path = [start], steps = 0;
+  function dfs(){
+    if(path.length === need) return true;
+    if(++steps > budget) return false;
+    var cur = path[path.length - 1];
+    var cr = Math.floor(cur / C), cc = cur % C;
+    var last = (path.length + 1 === need);
+    var best = 99, cand = [];
+    for(var d2 = 0; d2 < 8; d2++){
+      var nr2 = cr + d8[d2][0], nc2 = cc + d8[d2][1];
+      if(nr2 < 0 || nr2 >= R || nc2 < 0 || nc2 >= C) continue;
+      var kk = nr2 * C + nc2;
+      if(used[kk] || water[kk]) continue;
+      if(!last && deg[kk] < 1) continue;
+      if(deg[kk] < best){ best = deg[kk]; cand = [kk]; }
+      else if(deg[kk] === best) cand.push(kk);
+    }
+    if(!cand.length) return false;
+    for(var t = cand.length - 1; t > 0; t--){
+      var jx = Math.floor(Math.random() * (t + 1)), tmp = cand[t]; cand[t] = cand[jx]; cand[jx] = tmp;
+    }
+    for(var ci = 0; ci < cand.length; ci++){
+      var nx = cand[ci];
+      used[nx] = 1; deg[nx] = -1;
+      var nr4 = Math.floor(nx / C), nc4 = nx % C;
+      for(var d3 = 0; d3 < 8; d3++){
+        var nr3 = nr4 + d8[d3][0], nc3 = nc4 + d8[d3][1];
+        if(nr3 >= 0 && nr3 < R && nc3 >= 0 && nc3 < C && !water[nr3 * C + nc3] && !used[nr3 * C + nc3]) deg[nr3 * C + nc3]--;
+      }
+      path.push(nx);
+      if(dfs()) return true;
+      path.pop();
+      used[nx] = 0;
+      for(var d5 = 0; d5 < 8; d5++){
+        var nr5 = nr4 + d8[d5][0], nc5 = nc4 + d8[d5][1];
+        if(nr5 >= 0 && nr5 < R && nc5 >= 0 && nc5 < C && !water[nr5 * C + nc5] && !used[nr5 * C + nc5]) deg[nr5 * C + nc5]++;
+      }
+      var rc2 = 0;
+      for(var d6 = 0; d6 < 8; d6++){
+        var nr6 = nr4 + d8[d6][0], nc6 = nc4 + d8[d6][1];
+        if(nr6 >= 0 && nr6 < R && nc6 >= 0 && nc6 < C && !water[nr6 * C + nc6] && !used[nr6 * C + nc6]) rc2++;
+      }
+      deg[nx] = rc2;
+    }
+    return false;
+  }
+  return dfs() ? path : null;
+}
+
+function qGenCorridor(R, C, W){ /* P29: рассеянная вода + эталон-решение; из K попыток берём самую коварную карту */
+  var area = R * C;
+  var wFloor = Math.ceil(area * 0.25);
+  var wCap = Math.floor(area * 0.75);
+  var w = Math.max(wFloor, Math.min(Math.max(W, 0), wCap));
+  var need = area - w;
+  if(need < 1) return { ok: false };
+  var K = 12, best = null, bestScore = -1;
+  for(var att = 0; att < K; att++){
+    var start = Math.floor(Math.random() * area);
+    var water = qScatterWater(R, C, w, start);
+    if(!water) continue;
+    var path = qKingPath(R, C, water, start, 100000);
+    if(!path) continue;
+    var slides = [], pos = path[0], i = 1;
+    while(i < path.length){
+      var r0 = Math.floor(pos / C), c0 = pos % C;
+      var dr = Math.floor(path[i] / C) - r0, dc = (path[i] % C) - c0;
+      var len = 1;
+      while(i + len < path.length){
+        var r2 = Math.floor(path[i + len] / C), c2 = (path[i + len] % C);
+        if(r2 === r0 + dr * (len + 1) && c2 === c0 + dc * (len + 1)) len++;
+        else break;
+      }
+      if(len > 4 && Math.random() < 0.12){
+        var cut = 1 + Math.floor(Math.random() * (len - 1));
+        len = cut;
+      }
+      var seg = [];
+      for(var s = 1; s <= len; s++) seg.push(path[i + s - 1]);
+      slides.push({ from: pos, cells: seg });
+      pos = seg[seg.length - 1];
+      i += len;
+    }
+    var grid = new Uint8Array(area), wc = [];
+    for(var r5 = 0; r5 < R; r5++) for(var c5 = 0; c5 < C; c5++){
+      var kk5 = r5 * C + c5;
+      if(water[kk5]){ grid[kk5] = 3; wc.push(kk5); }
+    }
+    var minD = 999, chokes = 0;
+    for(var a1 = 0; a1 < wc.length; a1++) for(var b1 = a1 + 1; b1 < wc.length; b1++){
+      var dd = Math.abs(Math.floor(wc[a1] / C) - Math.floor(wc[b1] / C)) + Math.abs((wc[a1] % C) - (wc[b1] % C));
+      if(dd < minD) minD = dd;
+    }
+    for(var k6 = 0; k6 < area; k6++){
+      if(water[k6] || k6 === start) continue;
+      var kr6 = Math.floor(k6 / C), kc6 = k6 % C, nb = 0;
+      for(var dr6 = -1; dr6 <= 1; dr6++) for(var dc6 = -1; dc6 <= 1; dc6++){
+        if(!dr6 && !dc6) continue;
+        var nr6 = kr6 + dr6, nc6 = kc6 + dc6;
+        if(nr6 >= 0 && nr6 < R && nc6 >= 0 && nc6 < C && !water[nr6 * C + nc6]) nb++;
+      }
+      if(nb === 2) chokes++;
+    }
+    /* P29: дефолт — самый хардкор: максимальная дистанция воды, перетяжки и число слайдов */
+    var score = (wc.length > 1 ? minD : 999) * 10 + chokes * 3 + slides.length * 2;
+    if(Number.isFinite(score) && score > bestScore){
+      bestScore = score;
+      best = { ok: true, start: path[0], slides: slides, grid: grid, freeCount: need };
+    }
+  }
+  return best || { ok: false };
+}
+
+
+function qNodeIdx(q, k){ for(var i=0;i<q.nodes.length;i++) if(q.nodes[i].k === k) return i; return -1; }
+function qEdgesAt(q, ni){ var out = []; for(var i=0;i<q.edges.length;i++){ var e = q.edges[i]; if(!e.burned && (e.a===ni || e.b===ni)) out.push(i); } return out; }
+function qSameBlob(q, kA, kB){
+  if(kA === kB) return true;
+  var seen = {}; seen[kA] = 1; var st = [kA];
+  while(st.length){
+    var k = st.pop();
+    var r = Math.floor(k/q.C), c = k%q.C;
+    var d4 = [[1,0],[-1,0],[0,1],[0,-1]];
+    for(var i=0;i<4;i++){
+      var rr = r+d4[i][0], cc = c+d4[i][1];
+      if(rr<0||rr>=q.R||cc<0||cc>=q.C) continue;
+      var kk = rr*q.C+cc;
+      if(seen[kk] || q.grid[kk] !== 2) continue;
+      if(kk === kB) return true;
+      seen[kk] = 1; st.push(kk);
+    }
+  }
+  return false;
+}
+function qAllEdgesBurned(q){ for(var i=0;i<q.edges.length;i++) if(!q.edges[i].burned) return false; return true; }
+function qAllBurned(q){ for(var k=0;k<q.R*q.C;k++){ if(q.grid && q.grid[k] === 3) continue; if(!q.burnedCells[k]) return false; } return true; }
+function qOddCount(q){
+  var deg = []; for(var i=0;i<q.nodes.length;i++) deg.push(0);
+  for(var i=0;i<q.edges.length;i++){ var e = q.edges[i]; if(e.burned) continue; deg[e.a]++; deg[e.b]++; }
+  return qOddList(deg).length;
+}
+function qConnected(q){
+  var seen = {}, st = [0]; seen[0] = 1;
+  while(st.length){
+    var v = st.pop();
+    for(var i=0;i<q.edges.length;i++){
+      var e = q.edges[i], o = -1;
+      if(e.a===v) o = e.b; else if(e.b===v) o = e.a;
+      if(o>=0 && !seen[o]){ seen[o] = 1; st.push(o); }
+    }
+  }
+  return Object.keys(seen).length === q.nodes.length;
+}
+
+/* P25 */ function snapQueen(q){
+  SNAP.queen = {
+    R:q.R, C:q.C, K:q.K, W:q.W, M:q.M, N:q.N, mode:q.mode, uns:q.uns,
+    unsolvable:q.unsolvable, totalCells:q.totalCells, start:q.start,
+    grid: q.grid ? q.grid.slice() : null,
+    nodes: q.nodes ? q.nodes.map(function(n){ return { r:n.r, c:n.c, k:n.k }; }) : null,
+    edges: q.edges ? q.edges.map(function(e){ return { a:e.a, b:e.b, cells:e.cells.slice(), burned:false }; }) : null,
+    slidesSol: q.slidesSol ? q.slidesSol.slice() : null,
+    burnedCells: q.burnedCells ? q.burnedCells.slice() : null
+  };
+}
+/* P25 */ function restoreQueen(){
+  var s = SNAP.queen; if(!s) return false;
+  var q = Q.q;
+  q.R = s.R; q.C = s.C; q.K = s.K; q.W = s.W; q.M = s.M; q.N = s.N; q.mode = s.mode; q.uns = s.uns;
+  q.unsolvable = s.unsolvable; q.totalCells = s.totalCells; q.start = s.start;
+  q.grid = s.grid ? s.grid.slice() : null;
+  q.nodes = s.nodes ? s.nodes.map(function(n){ return { r:n.r, c:n.c, k:n.k }; }) : null;
+  q.edges = s.edges ? s.edges.map(function(e){ return { a:e.a, b:e.b, cells:e.cells.slice(), burned:false }; }) : null;
+  q.slidesSol = s.slidesSol ? s.slidesSol.slice() : null;
+  q.burnedCells = s.burnedCells ? s.burnedCells.slice() : null;
+  q.pos = q.start; q.hist = []; q.over = false;
+  return true;
+}
+
+function qBuild(name){
+  Q.replaying = false; /* P31 */
+  qEnsure();
+  var d = qSizeDefaults(name);
+  var mode = d.M >= 2 ? 'euler' : 'corridor';
+  var g;
+  if(mode === 'corridor') g = qGenCorridor(d.R, d.C, d.W);
+  else g = qGenEuler(d.R, d.C, d.W, d.M, d.N);
+  if(!g.ok){ setStatus('Не удалось построить карту — попробуйте ещё раз.', 'err'); return; }
+  var q = Q.q;
+  q.R = d.R; q.C = d.C; q.K = d.M; q.W = d.W; q.M = d.M; q.N = d.N; q.mode = mode; q.uns = true;
+  if(mode === 'euler'){
+    q.grid = g.grid; q.nodes = g.nodes; q.edges = g.edges;
+    q.unsolvable = g.unsolvable; q.start = g.start;
+  } else {
+    q.grid = g.grid; q.nodes = null; q.edges = null;
+    q.totalCells = g.freeCount;
+    q.slidesSol = g.slides; q.start = g.start;
+    q.burnedCells = new Uint8Array(d.R*d.C);
+    q.burnedCells[g.start] = 1;
+  }
+  q.pos = g.start; q.hist = []; q.over = false;
+  /* P25 */ snapQueen(q);
+  render();
+  setStatus(q.mode === 'euler'
+    ? 'Карта мостов построена. Проведите ферзя по каждому мосту один раз.'
+    : 'Коридор построен. Выжигайте путь слайдами.', '');
+}
+
+/* P19: генератор уровней ферзя — рамка 8×8, три уровня, все карты решаемы (эйлеров граф) */
+function qGenLevel(level){ /* P26: усложнённый генератор — рамка 12x12, растущая схема, фильтр сложности */
+  var R = 12, C = 12; /* P26 */
+  var spec = { /* P26: новые спеки уровней */
+    easy:   { nMin:7,  nMax:9,  eMin:10, eMax:12, maxDeg:3, maxLen:3, diagP:0.10, longP:0.00, gate:0, probes:10 },
+    medium: { nMin:11, nMax:14, eMin:16, eMax:21, maxDeg:4, maxLen:4, diagP:0.20, longP:0.08, gate:1, probes:20 },
+    hard:   { nMin:15, nMax:18, eMin:23, eMax:28, maxDeg:5, maxLen:6, diagP:0.30, longP:0.15, gate:2, probes:20 }
+  }[level];
+  if(!spec) return { ok:false };
+  var wantUnsP = { easy:0.12, medium:0.12, hard:0.085 }[level]; /* P26: 2b — калибровка по реализованной доле */
+  for(var attempt=0; attempt<600; attempt++){ /* P26: попыток вдвое больше */
+    var wantUns = Math.random() < wantUnsP; /* P24: часть карт уровня — нерешаемые */
+    var occ = new Uint8Array(R*C); /* 0 свободно, 1 клетка моста, 2 узел */
+    var nodes = [], edges = [], deg = [];
+    var r0 = 1 + 2*Math.floor(Math.random()*((R-1)/2));
+    var c0 = 1 + 2*Math.floor(Math.random()*((C-1)/2));
+    occ[r0*C+c0] = 2; nodes.push({ r:r0, c:c0, k:r0*C+c0 }); deg.push(0);
+    var targetN = spec.nMin + Math.floor(Math.random()*(spec.nMax-spec.nMin+1));
+    var targetE = spec.eMin + Math.floor(Math.random()*(spec.eMax-spec.eMin+1));
+    var DIRS = [[1,0],[0,1],[-1,0],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+    function putEdge(a, b, cells){
+      for(var ci=0; ci<cells.length; ci++) occ[cells[ci]] = 1;
+      edges.push({ a:a, b:b, cells:cells, burned:false });
+      deg[a]++; deg[b]++;
+    }
+    function freePath(cs){ for(var ci=0; ci<cs.length; ci++) if(occ[cs[ci]]) return false; return true; }
+    function cellsBetween(a, b){
+      var dr2 = Math.sign(b.r-a.r), dc2 = Math.sign(b.c-a.c);
+      var cs = [], rr = a.r + dr2, cc = a.c + dc2;
+      while(rr !== b.r || cc !== b.c){ cs.push(rr*C+cc); rr += dr2; cc += dc2; }
+      return cs;
+    }
+    /* P26: размещение одного нового узла мостом от существующего (связность гарантирована);
+       мосты только чётной длины — все узлы остаются на общей решётке шага 2 */
+    function tryGrow(){ /* 2a: скоринговый рост — варианты со свободным путём, скор near*2+коридоры*3, выбор среди топ-3 */
+      var cands = [];
+      for(var ni=0; ni<nodes.length; ni++){
+        var u = nodes[ni];
+        if(deg[ni] >= spec.maxDeg) continue;
+        for(var di=0; di<8; di++){
+          var d = DIRS[di];
+          var isD = d[0] !== 0 && d[1] !== 0;
+          for(var li=0; li<2; li++){
+            var len = li === 0 ? 2 : 4;
+            if(len === 4 && spec.maxLen < 4) continue;
+            var r2 = u.r + d[0]*len, c2 = u.c + d[1]*len;
+            if(r2 < 1 || r2 > R-1 || c2 < 1 || c2 > C-1) continue;
+            var k2 = r2*C + c2;
+            if(occ[k2]) continue;
+            var cs = [], okp = true;
+            for(var s=1; s<len; s++){
+              var rr = u.r + d[0]*s, cc = u.c + d[1]*s;
+              if(occ[rr*C+cc]){ okp = false; break; }
+              cs.push(rr*C+cc);
+            }
+            if(!okp) continue;
+            if(isD && len === 2 && Math.random() > spec.diagP) continue;
+            if(isD && len === 4 && Math.random() > spec.longP) continue;
+            var near = 0, corr = 0;
+            for(var q2=0; q2<nodes.length; q2++){
+              if(q2 === ni) continue;
+              var dr2 = Math.abs(nodes[q2].r - r2), dc2 = Math.abs(nodes[q2].c - c2);
+              if(Math.max(dr2, dc2) === 2 && (dr2 === 0 || dc2 === 0) &&
+                 freePath(cellsBetween({ r:r2, c:c2 }, nodes[q2]))) near++;
+            }
+            for(var di2=0; di2<4; di2++){
+              var rr2 = r2 + DIRS[di2][0]*2, cc2 = c2 + DIRS[di2][1]*2;
+              if(rr2 >= 1 && rr2 <= R-1 && cc2 >= 1 && cc2 <= C-1 && !occ[rr2*C+cc2]) corr++;
+            }
+            cands.push({ ni:ni, r2:r2, c2:c2, k2:k2, cells:cs, sc: 2*near + 3*corr });
+          }
+        }
+      }
+      if(!cands.length) return false;
+      cands.sort(function(x, y){ return y.sc - x.sc; });
+      var topN = Math.min(3, cands.length);
+      var pick = cands[Math.floor(Math.random()*topN)];
+      occ[pick.k2] = 2; nodes.push({ r:pick.r2, c:pick.c2, k:pick.k2 }); deg.push(0);
+      putEdge(pick.ni, nodes.length-1, pick.cells);
+      return true;
+    }
+    while(nodes.length < targetN){ if(!tryGrow()) break; }
+    if(nodes.length < spec.nMin) continue; /* 2a: приём от nMin — расширяет диапазон узлов */
+    var placedKeys = {};
+    var oddN = 0;
+    function reCountOdd(){ oddN = 0; for(var i=0;i<deg.length;i++) if(deg[i]%2) oddN++; }
+    function buildCands(){
+      var cands = [];
+      for(var i=0;i<nodes.length;i++) for(var j=i+1;j<nodes.length;j++){
+        var a = nodes[i], b = nodes[j];
+        var dr = b.r - a.r, dc = b.c - a.c;
+        var adiag = (dr !== 0 && dc !== 0);
+        var len2 = Math.max(Math.abs(dr), Math.abs(dc));
+        if(len2 < 2 || len2 > spec.maxLen) continue;
+        if(adiag && Math.abs(dr) !== Math.abs(dc)) continue;
+        if(deg[i] >= spec.maxDeg || deg[j] >= spec.maxDeg) continue;
+        var cs2 = cellsBetween(a, b);
+        if(!freePath(cs2)) continue;
+        cands.push({ a:i, b:j, cells:cs2 });
+      }
+      return cands;
+    }
+    function addBridge(e){ /* P26: добор одного моста с пересчётом чётности */
+      var oa = deg[e.a]%2, ob = deg[e.b]%2;
+      placedKeys[e.a + '_' + e.b] = 1;
+      putEdge(e.a, e.b, e.cells);
+      if(oa && ob) oddN -= 2;
+      else if(!oa && !ob) oddN += 2;
+    }
+    function pickBest(){ /* P26: приоритет мостов по влиянию на чётность; для нерешаемой — зеркально */
+      var cands = buildCands();
+      var best = -1, bestCls = 9;
+      for(var ci=0; ci<cands.length; ci++){
+        var e = cands[ci];
+        if(placedKeys[e.a + '_' + e.b]) continue;
+        var oa = deg[e.a]%2, ob = deg[e.b]%2;
+        var cls = (oa !== ob) ? 1 : (oa && ob ? 0 : 2);
+        if(wantUns) cls = 2 - cls;
+        if(cls === 0){
+          if(wantUns){ if(oddN < 5) continue; }
+          else if(oddN < 2) { /* неч-неч при 0 нечётных поднимет до 2 — допустимо */ }
+        }
+        if(cls === 2 && !wantUns && oddN !== 0) continue;
+        if(cls < bestCls){ bestCls = cls; best = ci; if(cls === 0) break; }
+      }
+      return best < 0 ? null : cands[best];
+    }
+    function fillPhase(){
+      while(edges.length < targetE){
+        var e = pickBest();
+        if(!e){
+          if(nodes.length < spec.nMax && tryGrow()) continue; /* 2a: добор на голоде — растим узел до nMax */
+          break;
+        }
+        addBridge(e);
+      }
+    }
+    fillPhase();
+    /* P26: вторичная фаза роста — если мостов мало, добираем узлы с повторными проходами добора */
+    if(edges.length < spec.eMin){
+      var rounds = 0;
+      while(edges.length < spec.eMin && nodes.length < spec.nMax && rounds < 20){
+        rounds++;
+        if(!tryGrow()) break;
+        fillPhase();
+      }
+      if(edges.length < spec.eMin) continue;
+    }
+    reCountOdd();
+    if(wantUns){
+      if(oddN < 3) continue; /* P24: нерешаемая — не менее 3 нечётных узлов */
+    } else {
+      /* P26: починка чётности до 0/2 нечётных: добор неч-неч, затем удаление неч-неч моста
+         с обязательным добором обратно до eMin (освободившиеся клетки дают мобильность) */
+      var guard = 0;
+      while(oddN > 2 && guard < 60){
+        guard++;
+        reCountOdd();
+        if(oddN <= 2) break;
+        if(edges.length < spec.eMax){
+          fillPhase(); /* приоритет отдан неч-неч мостам */
+          reCountOdd();
+        }
+        if(oddN <= 2) break;
+        var order2 = qShuffle(edges.slice());
+        var removed = false;
+        for(var ri=0; ri<order2.length && !removed; ri++){
+          var ed = order2[ri];
+          if(deg[ed.a]%2 !== 1 || deg[ed.b]%2 !== 1) continue;
+          var idx = edges.indexOf(ed);
+          edges.splice(idx, 1);
+          deg[ed.a]--; deg[ed.b]--;
+          for(var ci4=0; ci4<ed.cells.length; ci4++) occ[ed.cells[ci4]] = 0;
+          if(qBFSConnected(nodes, edges)){ oddN -= 2; removed = true; }
+          else { /* P26: откат — связность рвётся */
+            for(var ci5=0; ci5<ed.cells.length; ci5++) occ[ed.cells[ci5]] = 1;
+            edges.push(ed); deg[ed.a]++; deg[ed.b]++;
+          }
+        }
+        if(!removed) break;
+        fillPhase(); /* P26: добор обратно — freed-клетки позволяют новые мосты */
+        reCountOdd();
+      }
+      fillPhase(); /* 2a: финальный топ-ап после починки */
+      reCountOdd();
+      if(oddN > 2 || edges.length < spec.eMin) continue;
+    }
+    var oddList = []; for(var i4=0;i4<nodes.length;i4++) if(deg[i4]%2) oddList.push(i4);
+    var startIdx = oddList.length === 2 ? oddList[0] : 0;
+    if(!wantUns){
+      var route = qEulerTrailFrom(nodes, edges, startIdx);
+      if(!route) continue;
+      if(spec.gate > 0){ /* 2a: фильтр сложности — решатель с возвратами, бюджет 4000 */
+        var resD = qTrailDifficulty(nodes, edges, startIdx, 4000);
+        if(resD === null) continue; /* бюджет исчерпан — карта слишком тяжёлая, пропускаем */
+        if(resD.bk < spec.gate) continue;
+      }
+      var grid = new Uint8Array(R*C);
+      for(var i5=0;i5<nodes.length;i5++) grid[nodes[i5].k] = 2;
+      for(var ei=0; ei<edges.length; ei++){ var cs3 = edges[ei].cells; for(var ci2=0;ci2<cs3.length;ci2++) grid[cs3[ci2]] = 1; }
+      return { ok:true, R:R, C:C, grid:grid, nodes:nodes, edges:edges, unsolvable:false, start:nodes[startIdx].k, level:level, route:route }; /* P26 */
+    }
+    /* P24: нерешаемая карта — связный граф с лишними нечётными узлами */
+    var grid2 = new Uint8Array(R*C);
+    for(var i6=0;i6<nodes.length;i6++) grid2[nodes[i6].k] = 2;
+    for(var ei2=0; ei2<edges.length; ei2++){ var cs4 = edges[ei2].cells; for(var ci3=0;ci3<cs4.length;ci3++) grid2[cs4[ci3]] = 1; }
+    return { ok:true, R:R, C:C, grid:grid2, nodes:nodes, edges:edges, unsolvable:true, start:nodes[0].k, level:level, route:null }; /* P26 */
+  }
+  /* P24: на Простом (N мал, maxDeg мал) нерешаемость достижима только несвязным графом —
+     две раздельные пары островков (адаптировано на 12x12) */ /* P26 */
+  if(level === 'easy'){
+    var oddsU = [1, 3, 5, 7, 9];
+    var t1 = oddsU[Math.floor(Math.random()*oddsU.length)];
+    var t2 = oddsU[Math.floor(Math.random()*oddsU.length)];
+    if(t2 === t1) t2 = (t1 === 9) ? 1 : t1 + 2;
+    var s1 = oddsU[Math.floor(Math.random()*3)];
+    var s2 = oddsU[Math.floor(Math.random()*3)];
+    var vertU = Math.random() < 0.5;
+    function mkU(t, s){ return vertU ? { r:s, c:t } : { r:t, c:s }; }
+    var ptsU = [mkU(t1, s1), mkU(t1, s1+2), mkU(t2, s2), mkU(t2, s2+2)];
+    var cellsU2 = [mkU(t1, s1+1), mkU(t2, s2+1)];
+    var nodesU = [];
+    for(var nu=0; nu<ptsU.length; nu++) nodesU.push({ r:ptsU[nu].r, c:ptsU[nu].c, k:ptsU[nu].r*C + ptsU[nu].c });
+    var edgesU = [
+      { a:0, b:1, cells:[cellsU2[0].r*C + cellsU2[0].c], burned:false },
+      { a:2, b:3, cells:[cellsU2[1].r*C + cellsU2[1].c], burned:false }
+    ];
+    var gridU = new Uint8Array(R*C);
+    for(var nu2=0; nu2<nodesU.length; nu2++) gridU[nodesU[nu2].k] = 2;
+    for(var eu=0; eu<edgesU.length; eu++){ var csU = edgesU[eu].cells; for(var cu=0; cu<csU.length; cu++) gridU[csU[cu]] = 1; }
+    return { ok:true, R:R, C:C, grid:gridU, nodes:nodesU, edges:edgesU, unsolvable:true, start:nodesU[0].k, level:level, route:null }; /* P26 */
+  }
+  return { ok:false, R:R, C:C };
+}
+
+function qBFSConnected(nodes, edges){ /* P26: проверка связности графа (после удаления моста) */
+  var n = nodes.length;
+  if(n <= 1) return true;
+  var adj = [];
+  for(var i=0;i<n;i++) adj.push([]);
+  for(var ei=0; ei<edges.length; ei++){ adj[edges[ei].a].push(edges[ei].b); adj[edges[ei].b].push(edges[ei].a); }
+  var seen = new Uint8Array(n);
+  seen[0] = 1;
+  var q = [0];
+  var cnt = 1;
+  while(q.length){
+    var v = q.pop();
+    for(var ai=0; ai<adj[v].length; ai++){
+      var w = adj[v][ai];
+      if(!seen[w]){ seen[w] = 1; cnt++; q.push(w); }
+    }
+  }
+  return cnt === n;
+}
+
+function qTrailDifficulty(nodes, edges, startIdx, budget){ /* 2a: решатель эйлерова пути с возвратами */
+  var m = edges.length;
+  var adj = [];
+  for(var i=0; i<nodes.length; i++) adj.push([]);
+  for(var e=0; e<m; e++){ adj[edges[e].a].push(e); adj[edges[e].b].push(e); }
+  var used = new Uint8Array(m);
+  var bk = 0, exp = 0, over = false;
+  function dfs(v, depth){
+    if(over) return false;
+    if(++exp > budget){ over = true; return false; }
+    if(depth === m) return true;
+    var lst = adj[v];
+    for(var i=0; i<lst.length; i++){
+      var e = lst[i];
+      if(used[e]) continue;
+      used[e] = 1;
+      var w = edges[e].a === v ? edges[e].b : edges[e].a;
+      var before = bk;
+      var r = dfs(w, depth+1);
+      used[e] = 0;
+      if(r) return true;
+      if(bk === before) bk++;
+      if(over) return false;
+    }
+    return false;
+  }
+  var solved = dfs(startIdx, 0);
+  if(over) return null;
+  return { solved: solved, bk: bk };
+}
+
+
+
+function qLevelBuild(level){
+  qEnsure();
+  var g = qGenLevel(level);
+  if(!g.ok){ setStatus('Не удалось построить карту — попробуйте ещё раз.', 'err'); return; }
+  var q = Q.q;
+  q.R = g.R; q.C = g.C; q.K = g.edges.length; /* P26 */ q.W = 0; q.M = g.nodes.length; q.N = g.nodes.length;
+  q.mode = 'euler'; q.uns = false;
+  q.grid = g.grid; q.nodes = g.nodes; q.edges = g.edges;
+  q.unsolvable = !!g.unsolvable; q.start = g.start; q.pos = g.start; /* P24 */
+  q.hist = []; q.over = false;
+  /* P25 */ snapQueen(q);
+  render();
+  var names = { easy:'Простой', medium:'Средний', hard:'Сложный' };
+  setStatus(g.unsolvable /* P24 */
+    ? 'Карта «' + (names[level] || level) + '» построена. Решаема ли она? Решайте — или жмите «Это невозможно».'
+    : 'Карта «' + (names[level] || level) + '» построена. Проведите ферзя по каждому мосту один раз.', '');
+}
+
+
+function qCellClick(k){
+  var q = Q.q;
+  if(Q.replaying) return; /* P31 */
+  if(!q || q.over) return;
+  if(q.mode === 'euler'){
+    if(q.grid[k] !== 2) return;
+    var ci = qNodeIdx(q, q.pos);
+    var es = qEdgesAt(q, ci);
+    var edgeTo = -1;
+    for(var i=0;i<es.length;i++){
+      var e = q.edges[es[i]];
+      var far = e.a === ci ? q.nodes[e.b] : q.nodes[e.a];
+      if(far.k === k && !e.burned){ edgeTo = es[i]; break; }
+    }
+    if(edgeTo < 0 && qSameBlob(q, q.pos, k) && k !== q.pos){
+      q.hist.push({ type:'walk', prev:q.pos });
+      q.pos = k; render(); return;
+    }
+    for(var i=0;i<es.length;i++){
+      var e = q.edges[es[i]];
+      var far = e.a === ci ? q.nodes[e.b] : q.nodes[e.a];
+      if(far.k === k){
+        e.burned = true;
+        q.hist.push({ type:'edge', ei:es[i], prev:q.pos });
+        q.pos = k;
+        if(qAllEdgesBurned(q)){ q.over = true; render(); setStatus('🏆 Победа — все мосты пройдены!', 'ok'); return; }
+        render();
+        if(qEdgesAt(q, qNodeIdx(q, q.pos)).length === 0) setStatus('✗ Тупик — с этого узла мостов больше нет.', 'err');
+        return;
+      }
+    }
+    return;
+  }
+  var pr = Math.floor(q.pos/q.C), pc = q.pos%q.C;
+  var rr = Math.floor(k/q.C), cc = k%q.C;
+  var dr = Math.sign(rr-pr), dc = Math.sign(cc-pc);
+  if(dr === 0 && dc === 0) return;
+  if(dr !== 0 && dc !== 0 && Math.abs(rr-pr) !== Math.abs(cc-pc)) return;
+  var len = Math.max(Math.abs(rr-pr), Math.abs(cc-pc));
+  if(len < 1) return;
+  var cells = [];
+  for(var s=1;s<=len;s++){
+    var xr = pr+dr*s, xc = pc+dc*s;
+    if(xr<0 || xr>=q.R || xc<0 || xc>=q.C) return;
+    var kk = xr*q.C+xc;
+    if(q.burnedCells[kk]) return;
+    if(q.grid && q.grid[kk] === 3) return;
+    cells.push(kk);
+  }
+  for(var ci2=0; ci2<cells.length; ci2++) q.burnedCells[cells[ci2]] = 1;
+  q.hist.push({ type:'slide', cells:cells.slice(), prev:q.pos });
+  q.pos = cells[cells.length-1];
+  if(qAllBurned(q)){ q.over = true; render(); setStatus('🏆 Победа — все клетки пройдены!', 'ok'); return; }
+  render();
+  if(!qHasMove(q)) setStatus('✗ Тупик — ходов больше нет.', 'err');
+}
+function qHasMove(q){
+  var r = Math.floor(q.pos/q.C), c = q.pos%q.C;
+  var dirs = [[0,1],[0,-1],[1,0],[-1,0],[1,1],[1,-1],[-1,1],[-1,-1]];
+  for(var i=0;i<dirs.length;i++){
+    var rr = r+dirs[i][0], cc = c+dirs[i][1];
+    if(rr>=0 && rr<q.R && cc>=0 && cc<q.C && !q.burnedCells[rr*q.C+cc] && !(q.grid && q.grid[rr*q.C+cc] === 3)) return true;
+  }
+  return false;
+}
+
+function qUndo(){
+  var q = Q.q;
+  if(Q.replaying) return; /* P31 */
+  if(!q || q.over) return;
+  if(!q.hist.length) return;
+  var h = q.hist.pop();
+  if(h.type === 'edge'){
+    q.edges[h.ei].burned = false;
+    q.pos = h.prev;
+  } else if(h.type === 'walk'){
+    q.pos = h.prev;
+  } else if(h.type === 'slide'){
+    for(var i=0;i<h.cells.length;i++) q.burnedCells[h.cells[i]] = 0;
+    q.pos = h.prev;
+  }
+}
+
+/* P28: пол воды и клампы панели Суши */
+function qCorrDefaults(){
+  var eR = el('qR'), eC = el('qC'), eW = el('qW');
+  if(!eR || !eC || !eW) return;
+  var R = qClampNum(eR.value, 5, 12, 7), C = qClampNum(eC.value, 5, 12, 7);
+  eR.value = R; eC.value = C;
+  var wMin = Math.ceil(R * C * 0.25), wMax = Math.floor(R * C * 0.75); /* P28: вода не меньше 25% площади */
+  var wHard = Math.min(wMax, Math.max(wMin, Math.floor(R * C * 0.4))); /* P30: хардкор-дефолт 40% площади */
+  var W = qClampNum(eW.value, wMin, wMax, wHard);
+  if(W < wMin) W = wMin; if(W > wMax) W = wMax;
+  eW.value = W;
+}
+/* P28: видимость панелей по режиму ферзя */
+function qModeApply(){
+  var row = el('q-mode-row'), cp = el('q-corr-panel');
+  if(Q.piece !== 'queen'){
+    if(row) row.style.display = 'none';
+    if(cp) cp.style.display = 'none';
+    return;
+  }
+  if(!Q.qMode) Q.qMode = 'euler';
+  if(row) row.style.display = 'flex';
+  var bE = el('q-mode-euler'), bC = el('q-mode-corridor');
+  if(bE) bE.classList.toggle('active', Q.qMode === 'euler');
+  if(bC) bC.classList.toggle('active', Q.qMode === 'corridor');
+  if(Q.qMode === 'corridor'){
+    el('q-levels').style.display = 'none';
+    if(cp) cp.style.display = 'flex';
+  } else {
+    el('q-levels').style.display = 'flex';
+    if(cp) cp.style.display = 'none';
+  }
+  /* P31: кнопки по режиму ферзя */
+  var isCorr = Q.qMode === 'corridor';
+  el('btn-solve').style.display = isCorr ? '' : 'none';
+  el('btn-replay').style.display = isCorr ? '' : 'none';
+  el('btn-impossible').style.display = isCorr ? 'none' : '';
+  el('btn-degrees').style.display = isCorr ? 'none' : '';
+}
+/* P28: переключатель «Острова и Мосты» / «Суша» */
+function qModeSet(mode){
+  Q.qMode = (mode === 'corridor') ? 'corridor' : 'euler';
+  if(Q.qMode === 'corridor'){
+    qCorrDefaults();
+    qBuild('custom');
+  } else {
+    if(!Q.q || Q.q.mode !== 'euler') qLevelBuild('easy');
+  }
+  qModeApply();
+}
+function qSetPiece(p){
+  if(D.active) detSetMode(false);
+  Q.piece = p; qEnsure();
+  el('piece-knight').classList.toggle('active', p === 'knight');
+  el('piece-queen').classList.toggle('active', p === 'queen');
+  var isQ = p === 'queen';
+  el('q-levels').style.display = isQ ? 'flex' : 'none';
+  var sp = document.querySelector('.sizes'); if(sp) sp.style.display = isQ ? 'none' : '';
+  el('custom-panel').style.display = 'none';
+  el('btn-build').style.display = isQ ? 'none' : '';
+  var wp = document.querySelector('.weather-panel'); if(wp) wp.style.display = isQ ? 'none' : 'flex'; /* P21 */
+  var mp = el('mode-panel'); if(mp) mp.style.display = isQ ? 'none' : 'flex'; /* P22 */
+  el('diff-panel').style.display = 'none'; /* P22 */
+  ['btn-second','btn-lens','btn-dash'].forEach(function(id){
+    el(id).style.display = isQ ? 'none' : '';
+  });
+  /* P31: в коридоре — «К решаемому» и «Повтор»; скрыты «Это невозможно» и «Степени» */
+  var corr = isQ && Q.qMode === 'corridor';
+  el('btn-solve').style.display = isQ ? (corr ? '' : 'none') : '';
+  el('btn-replay').style.display = isQ ? (corr ? '' : 'none') : '';
+  el('btn-impossible').style.display = isQ ? (corr ? 'none' : '') : 'none';
+  el('btn-degrees').style.display = isQ ? (corr ? 'none' : '') : '';
+  if(isQ){ el('status2').textContent = ''; setStatus(Q.qMode === 'corridor' ? 'Суша: задайте высоту, ширину и воду, затем «Построить».' : 'Выберите уровень сложности: Простой, Средний или Сложный.', 'warn'); /* P28 */ qRender(); } /* P24 */
+  else selectSize(S.mode);
+  qModeApply(); /* P28 */
+}
+
+function qDoImpossible(){
+  var q = Q.q;
+  if(!q || !q.nodes){ setStatus('Сначала постройте карту мостов.', 'warn'); return; }
+  if(q.mode !== 'euler'){ setStatus('В коридорном режиме карта всегда решаема.', 'warn'); return; }
+  if(q.over){ setStatus('Карта уже пройдена.', 'ok'); return; }
+  var odd = qOddCount(q), conn = qConnected(q);
+  var broken = (!conn) || odd > 2;
+  if(broken && q.unsolvable){ q.over = true; render(); setStatus('🏆 Верно! Карта неэйлерова — обход невозможен.', 'ok'); return; }
+  if(!broken && !q.unsolvable){ setStatus('✗ Ошибка — карта решаема: нечётных узлов ' + odd + ', граф связен. Найдите маршрут.', 'err'); return; }
+  setStatus('✗ Ошибка — ваш вывод не совпадает с картой.', 'err');
+}
+
+/* P27: быстрый путь проверки коридора — сжигание точно совпадает с префиксом
+   известного решения и позиция стоит на его конце; иначе ответ не гарантируется. */
+function qSolPrefix(q){
+  if(!q.slidesSol || !q.burnedCells) return -1;
+  var n = q.R*q.C;
+  var burned = q.burnedCells;
+  var bcnt = 0; for(var k=0;k<n;k++) if(burned[k]) bcnt++;
+  var acc = new Uint8Array(n);
+  var acnt = 0;
+  if(q.start >= 0 && q.start < n){ acc[q.start] = 1; acnt = 1; }
+  function eq(){
+    if(acnt !== bcnt) return false;
+    for(var k2=0;k2<n;k2++) if(!!acc[k2] !== !!burned[k2]) return false;
+    return true;
+  }
+  if(eq() && q.pos === q.start) return q.slidesSol.length;
+  for(var t=0; t<q.slidesSol.length; t++){
+    var sl = q.slidesSol[t];
+    for(var ci=0; ci<sl.cells.length; ci++){ if(!acc[sl.cells[ci]]){ acc[sl.cells[ci]] = 1; acnt++; } }
+    var end = sl.cells[sl.cells.length-1];
+    if(eq() && q.pos === end) return q.slidesSol.length - t - 1;
+  }
+  return -1;
+}
+/* P36: сверка текущего сжигания со снимком последней решаемой позиции */
+function qSnapEq(q){
+  var n = q.R * q.C, aa = q.burnedCells, bb = q.solSnap;
+  for(var k = 0; k < n; k++) if(!!aa[k] !== !!bb[k]) return false;
+  return true;
+}
+/* P31: «К решаемому» для коридора — P36: откат к последней проверенной решаемой позиции */
+function qToSolvable(){
+  var q = Q.q;
+  if(!q || q.mode !== 'corridor' || !q.burnedCells){ setStatus('Сначала постройте карту.', 'warn'); return; }
+  if(Q.replaying) return;
+  if(q.over){ setStatus('Карта уже пройдена.', 'ok'); return; }
+  var rem = qSolPrefix(q);
+  if(rem > 0){ setStatus('Позиция уже решаема — осталось слайдов: ' + rem + '.', ''); return; }
+  if(rem === 0){ setStatus('Путь уже доведён до конца.', 'ok'); return; }
+  /* P36: приоритет — откат к последней ПРОВЕРЕННОЙ решаемой позиции (снимок
+     снимается при каждом положительном ответе «Проверить»), а не к старту */
+  if(q.solSnap){
+    var cnt = 0, cntS = 0, k2;
+    for(k2 = 0; k2 < q.burnedCells.length; k2++){ if(q.burnedCells[k2]) cnt++; if(q.solSnap[k2]) cntS++; }
+    if(cnt < cntS || (cnt === cntS && q.pos === q.solPos && qSnapEq(q))){ setStatus('Позиция уже решаема (ранее проверена).', ''); return; }
+    var undone = 0;
+    while(q.hist.length){
+      qUndo();
+      undone++;
+      if(q.pos === q.solPos && qSnapEq(q)){
+        render();
+        var remS = qSolPrefix(q);
+        setStatus(remS >= 0 ? ('Возврат на решаемый путь — отменено слайдов: ' + undone + ', осталось: ' + remS + '.')
+                            : ('Возврат на решаемый путь — отменено слайдов: ' + undone + '.'), '');
+        return;
+      }
+    }
+    q.solSnap = null; q.solPos = -1;
+    render();
+    setStatus('Решаемой позиции на этом пути нет.', 'err');
+    return;
+  }
+  var n = 0;
+  while(q.hist.length){
+    qUndo();
+    n++;
+    var r2 = qSolPrefix(q);
+    if(r2 >= 0){
+      render();
+      if(r2 === 0) setStatus('Путь уже доведён до конца.', 'ok');
+      else setStatus('Возврат на решаемый путь — отменено слайдов: ' + n + ', осталось: ' + r2 + '.', '');
+      return;
+    }
+  }
+  render();
+  setStatus('Решаемой позиции на этом пути нет.', 'err');
+}
+/* P31: «Повтор» для коридора — анимация пройденных слайдов */
+function qReplay(){
+  var q = Q.q;
+  if(!q || q.mode !== 'corridor' || !q.burnedCells){ return; }
+  if(Q.replaying) return;
+  if(!q.hist.length){ setStatus('Маршрут пуст — повторять нечего.', ''); return; }
+  Q.replaying = true;
+  var board = el('board');
+  var seq = [q.start];
+  for(var i=0;i<q.hist.length;i++){
+    if(q.hist[i].type !== 'slide') continue;
+    var cl = q.hist[i].cells;
+    for(var j=0;j<cl.length;j++) seq.push(cl[j]);
+  }
+  for(var i2=0;i2<seq.length;i2++){
+    var d = board.children[seq[i2]];
+    if(!d) continue;
+    d.classList.add('rep-seq');
+    d.classList.add('rep-dim');
+    d.style.animationDelay = (i2*REPLAY_MS)+'ms';
+  }
+  var realK = q.pos;
+  board.children[realK].classList.remove('q-queen');
+  var vis = board.children[seq[0]];
+  vis.classList.add('q-queen');
+  function step(i){
+    if(!Q.replaying) return;
+    if(i < seq.length){
+      vis.classList.remove('q-queen');
+      vis = board.children[seq[i]];
+      vis.classList.add('q-queen');
+      setTimeout(function(){ step(i+1); }, REPLAY_MS);
+    } else {
+      board.children[realK].classList.add('q-queen');
+      Q.replaying = false;
+      for(var j2=0;j2<seq.length;j2++){
+        var d2 = board.children[seq[j2]];
+        if(!d2) continue;
+        d2.classList.remove('rep-seq'); d2.classList.remove('rep-dim'); d2.style.animationDelay = '';
+      }
+      render();
+      setStatus('Повтор маршрута завершён.', '');
+    }
+  }
+  step(0);
+}
+function qDoCheck(){
+  var q = Q.q;
+  if(!q || (!q.nodes && !q.burnedCells)){ setStatus('Сначала постройте карту.', 'warn'); return; }
+  if(q.mode === 'euler'){
+    if(qAllEdgesBurned(q)){ setStatus('🏆 Все мосты пройдены!', 'ok'); return; }
+    var odd = qOddCount(q), conn = qConnected(q);
+    if(!conn){ setStatus('✗ Граф несвязен — обход невозможен.', 'err'); return; }
+    if(odd > 2){ setStatus('✗ Нечётных узлов ' + odd + ' — обход невозможен (критерий Эйлера).', 'err'); return; }
+    setStatus('✓ Решаемо: нечётных узлов ' + odd + ', граф связен.', 'ok');
+    return;
+  }
+  /* P27: быстрый путь — позиция совпадает с префиксом известного решения */
+  var rem = qSolPrefix(q);
+  if(rem >= 0){ q.solSnap = q.burnedCells.slice(); q.solPos = q.pos; setStatus('✓ Решаемо — путь есть (' + rem + ' слайдов).', 'ok'); return; } /* P36 */
+  var v = qCorridorSolve(q);
+  if(v === 'budget') setStatus('Проверка не завершилась — позиция слишком сложная.', 'warn');
+  else if(v){ q.solSnap = q.burnedCells.slice(); q.solPos = q.pos; setStatus('✓ Решаемо — путь есть (' + v.length + ' слайдов).', 'ok'); } /* P36 */
+  else setStatus('✗ Тупик — решения нет.', 'err');
+}
+
+/* P35 (REBUILT): решатель коридора — сортировка кандидатов по сумме степеней
+   сжигаемых клеток слайда (q.order: 1 — статическая степень, 2 — динамическая;
+   тай-брейк «длиннее слайд», младшие суммы первыми), штамповый BFS связности
+   без аллокаций, контроль мёртвых клеток по нулевой динамической степени,
+   мемоизация неудач. Опции в самом запросе: q.budget (узлы, по умолчанию
+   1000000), q.tmsMs (кап времени, по умолчанию 1200 мс), q.order.
+   Возврат: массив слайдов {from, cells} — решаемо; 'budget' — не закрыто
+   в лимитах; null — тупик (исчерпан перебор). */
+function qCorridorSolve(q){
+  /* P35 */
+  var R = q.R, C = q.C, N = R * C;
+  var budget = (typeof q.budget === 'number') ? q.budget : 1000000;
+  var tmsMs = (typeof q.tmsMs === 'number') ? q.tmsMs : 1200;
+  var order = (q.order === 1) ? 1 : 2;
+  var t0 = Date.now();
+  var WORDS = (N + 31) >> 5;
+  var DR = KING_DR, DC = KING_DC;   /* P40A */
+  var burned = q.burnedCells;
+  var grid = q.grid;
+  var isW = function(k){ return grid && grid[k] === 3; };
+  var k, i, x;
+  var nbr = buildNbr(R, C, function(k){ return !isW(k); }, KING_DR, KING_DC);  /* P40A */
+  var mask = new Int32Array(WORDS);
+  var bn = new Uint8Array(N);
+  var degD = new Int32Array(N);
+  var leftAll = 0;
+  for(k = 0; k < N; k++){
+    if(burned[k]){ bn[k] = 1; mask[(k >> 5)] |= (1 << (k & 31)); }
+    else if(!isW(k)) leftAll++;
+  }
+  for(k = 0; k < N; k++){
+    if(bn[k] || isW(k)){ degD[k] = -1; continue; }
+    var dcnt = 0, L0 = nbr[k];
+    for(i = 0; i < L0.length; i++) if(!bn[L0[i]]) dcnt++;
+    degD[k] = dcnt;
+  }
+  /* стартовая клетка стоит под королём — она сожжена */
+  var sp = q.pos;
+  if(!bn[sp] && !isW(sp)){
+    bn[sp] = 1; mask[(sp >> 5)] |= (1 << (sp & 31)); leftAll--;
+    var Lp = nbr[sp];
+    for(i = 0; i < Lp.length; i++){ x = Lp[i]; if(!bn[x]) degD[x]--; }
+  }
+  var seen = new Int32Array(N);
+  var queue = new Int32Array(N);
+  var stamp = 0;
+  var nodes = 0;
+  var memo = new Map();
+  var BUD = { budget: true };
+  function mkkey(pos){
+    var s = String.fromCharCode(pos + 4096);
+    for(var w = 0; w < WORDS; w++) s += String.fromCharCode(mask[w] >>> 16, mask[w] & 0xffff);
+    return s;
+  }
+  /* отсечка: связность несожжённой суши от текущей клетки + мёртвые клетки
+     (несожжённая клетка без несожжённых соседей мертва, кроме случая
+     «последняя клетка, смежная с позицией» — её закрывает слайд длины 1) */
+    function prunes(pos, left){
+    stamp++;
+    var cnt = floodFill(pos, nbr, seen, stamp, queue, bn, false);  /* P40B */
+    if(cnt !== left) return true;
+    for(var qk = 0; qk < cnt; qk++){
+      var qv = queue[qk];
+      if(degD[qv] === 0){
+        var lastOK = false;
+        if(left === 1){
+          var l2 = nbr[qv];
+          for(var qi = 0; qi < l2.length; qi++) if(l2[qi] === pos){ lastOK = true; break; }
+        }
+        if(!lastOK) return true;
+      }
+    }
+    return false;
+  }
+
+function rec(pos, left, slides){
+    if(left === 0) return true;
+    if(++nodes > budget) throw BUD;
+    if((nodes & 255) === 0 && Date.now() - t0 > tmsMs) throw BUD;
+    var key = mkkey(pos);
+    if(memo.has(key)) return false;
+    var r0 = (pos / C) | 0, c0 = pos % C;
+    var cands = [], d, len, cr, cc, cx, ri, rj, rsum;
+    for(d = 0; d < 8; d++){
+      cr = r0 + DR[d]; cc = c0 + DC[d]; len = 0;
+      while(cr >= 0 && cr < R && cc >= 0 && cc < C){
+        cx = cr * C + cc;
+        if(bn[cx] || isW(cx)) break;
+        len++;
+        cands.push({ d: d, len: len, score: 0 });
+        cr += DR[d]; cc += DC[d];
+      }
+    }
+    for(ri = 0; ri < cands.length; ri++){
+      var cd = cands[ri];
+      rsum = 0; cr = r0; cc = c0;
+      for(rj = 1; rj <= cd.len; rj++){
+        cr += DR[cd.d]; cc += DC[cd.d];
+        cx = cr * C + cc;
+        rsum += (order === 1) ? nbr[cx].length : degD[cx];
+      }
+      cd.score = rsum;
+    }
+    /* младшие суммы первыми: идём к самым стеснённым клеткам (Варнсдорф),
+       при равенстве — более длинный слайд */
+    cands.sort(function(a, b){ return (a.score - b.score) || (b.len - a.len); });
+    for(ri = 0; ri < cands.length; ri++){
+      var cd2 = cands[ri];
+      var cells = [];
+      cr = r0; cc = c0;
+      for(rj = 1; rj <= cd2.len; rj++){
+        cr += DR[cd2.d]; cc += DC[cd2.d];
+        cx = cr * C + cc;
+        cells.push(cx);
+        bn[cx] = 1; mask[(cx >> 5)] |= (1 << (cx & 31));
+        var l4 = nbr[cx];
+        for(var bi = 0; bi < l4.length; bi++){
+          var bz = l4[bi];
+          if(!bn[bz]) degD[bz]--;
+        }
+      }
+      var last = cells[cells.length - 1];
+      slides.push({ from: pos, cells: cells });
+      var ok = false;
+      if(left - cd2.len === 0 || !prunes(last, left - cd2.len)) ok = rec(last, left - cd2.len, slides);
+      if(ok) return true;
+      for(var ui = cells.length - 1; ui >= 0; ui--){
+        cx = cells[ui];
+        bn[cx] = 0; mask[(cx >> 5)] &= ~(1 << (cx & 31));
+        var l5 = nbr[cx];
+        for(var uj = 0; uj < l5.length; uj++){
+          var uz = l5[uj];
+          if(!bn[uz]) degD[uz]++;
+        }
+      }
+      slides.pop();
+    }
+    memo.set(key, 1);
+    return false;
+  }
+  if(leftAll === 0) return [];
+  var out = [];
+  try {
+    if(rec(sp, leftAll, out)) return out;
+    return null;
+  } catch(e){
+    if(e === BUD) return 'budget';
+    throw e;
+  }
+}
+
+
+function qRender(){
+  var q = Q.q;
+  var board = el('board');
+  board.innerHTML = '';
+  if(!q || (!q.grid && !q.burnedCells)){ board.style.display = 'none'; el('progress').textContent = ''; el('footer').textContent = ''; return; } /* P23 */
+  board.style.gridTemplateColumns = 'repeat(' + q.C + ', 1fr)';
+  var avail = {};
+  if(!q.over){
+    if(q.mode === 'euler'){
+      var ci = qNodeIdx(q, q.pos);
+      if(ci >= 0){
+        var es = qEdgesAt(q, ci);
+        for(var i=0;i<es.length;i++){
+          var e = q.edges[es[i]];
+          var far = e.a === ci ? q.nodes[e.b] : q.nodes[e.a];
+          avail[far.k] = 1;
+        }
+      }
+      var r0 = Math.floor(q.pos/q.C), c0 = q.pos%q.C;
+      for(var dr=-1; dr<=1; dr++) for(var dc=-1; dc<=1; dc++){
+        var rr = r0+dr, cc = c0+dc;
+        if(rr<0||rr>=q.R||cc<0||cc>=q.C) continue;
+        var kk = rr*q.C+cc;
+        if(q.grid[kk] === 2) avail[kk] = 1;
+      }
+    } else {
+      var r0 = Math.floor(q.pos/q.C), c0 = q.pos%q.C;
+      var dirs = [[0,1],[0,-1],[1,0],[-1,0],[1,1],[1,-1],[-1,1],[-1,-1]];
+      for(var di=0; di<dirs.length; di++){
+        for(var len=1;;len++){
+          var rr = r0+dirs[di][0]*len, cc = c0+dirs[di][1]*len;
+          if(rr<0||rr>=q.R||cc<0||cc>=q.C) break;
+          var kk = rr*q.C+cc;
+          if(q.burnedCells[kk] || (q.grid && q.grid[kk] === 3)) break;
+          avail[kk] = 1;
+        }
+      }
+    }
+  }
+  for(var r=0;r<q.R;r++) for(var c=0;c<q.C;c++){
+    var k = r*q.C+c;
+    var d = document.createElement('div');
+    d.className = 'cell';
+    d.setAttribute('data-k', k);
+        if(q.mode === 'euler'){
+      if(q.grid[k] === 0) d.classList.add('q-wall');
+      else if(q.grid[k] === 2) d.classList.add('q-land');
+      else {
+        var isBurn = false;
+        for(var i=0;i<q.edges.length;i++){ var e = q.edges[i]; if(e.burned && e.cells.indexOf(k) >= 0){ isBurn = true; break; } }
+        if(isBurn) d.classList.add('burned');
+      }
+      if(S.degrees && q.grid[k] === 2){
+        var ni = qNodeIdx(q, k);
+        var deg = 0;
+        for(var i2=0;i2<q.edges.length;i2++){ var e2 = q.edges[i2]; if(!e2.burned && (e2.a===ni || e2.b===ni)) deg++; }
+        var db = document.createElement('div');
+        db.className = 'deg-badge';
+        db.textContent = deg;
+        d.appendChild(db);
+      }
+    } else {
+      if(q.burnedCells[k]) d.classList.add('burned');
+      else if(q.grid && q.grid[k] === 3) d.classList.add('q-water');
+    }
+    if(k === q.pos){ d.classList.add('q-queen'); d.textContent = '♛'; }
+    if(avail[k]) d.classList.add('avail');
+    d.addEventListener('click', onCell);
+    board.appendChild(d);
+  }
+  var burnedCnt = 0;
+  if(q.mode === 'euler'){
+    for(var i3=0;i3<q.edges.length;i3++) if(q.edges[i3].burned) burnedCnt++;
+    el('progress').textContent = 'Мосты: ' + burnedCnt + ' / ' + q.edges.length;
+    el('footer').textContent = 'Поле ' + q.C + '×' + q.R + ': островков ' + q.nodes.length + ', мостов ' + q.edges.length;
+  } else {
+    for(var k3=0;k3<q.R*q.C;k3++) if(q.burnedCells[k3]) burnedCnt++;
+    el('progress').textContent = 'Пройдено: ' + burnedCnt + ' / ' + (q.totalCells || q.R*q.C);
+    el('footer').textContent = 'Поле ' + q.C + '×' + q.R + ': живых клеток ' + (q.totalCells || q.R*q.C);
+  }
+  var st = el('status');
+  if(q.over && st.textContent.indexOf('Победа') < 0 && st.textContent.indexOf('Верно') < 0){
+    st.textContent = '🏆 Готово!'; st.className = 'status ok';
+  }
+}
+
+if(typeof document !== 'undefined' && typeof window !== 'undefined'){
+  window.addEventListener('DOMContentLoaded', initUI);
+}
+if(typeof globalThis !== 'undefined'){ globalThis.__API = { solve:solve, fatalMoveIndex:fatalMoveIndex, validatePath:validatePath, classifyMoves:classifyMoves, decideSky:decideSky, W:W, S:S, clampParams:clampParams, buildBoard:buildBoard, buildPreset:buildPreset, canMoveTo:canMoveTo, moveTo:moveTo, undoMove:undoMove, checkPosition:checkPosition, toSolvable:toSolvable, liveCount:liveCount, selectSize:selectSize, doCheck:doCheck, doToSolvable:doToSolvable, doRestart:doRestart, render:render, initUI:initUI, onwardMoves:onwardMoves, onwardDegree:onwardDegree, infoMask:infoMask, D:D, detBuild:detBuild, detNextSlot:detNextSlot, detCheckVerdict:detCheckVerdict, detSetMode:detSetMode, detCellClick:detCellClick, generateCase:generateCase, Q:Q, qGenEuler:qGenEuler, qSetPiece:qSetPiece, qBuild:qBuild, qCellClick:qCellClick, qUndo:qUndo, qDoImpossible:qDoImpossible, qDoCheck:qDoCheck, snapKnight:snapKnight, snapQueen:snapQueen, restoreKnight:restoreKnight, restoreQueen:restoreQueen, SNAP:SNAP }; }
+
+
+
+</script>
+</body>
+</html>
