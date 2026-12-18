@@ -25,6 +25,7 @@ h1 { text-align:center; font-size: 26px; margin-bottom: 16px; }
 .cell.knight { background: var(--knight); color:#1a1d29; font-size:22px; }
 .cell.avail { outline: 2px dashed var(--avail); outline-offset:-3px; cursor:pointer; }
 .cell.avail:hover { background:#35406b; }
+.cell.tap-sel { outline: 3px solid var(--knight) !important; outline-offset:-3px; box-shadow: inset 0 0 0 2px rgba(245,179,66,.55); } /* P45C */
 .controls { display:flex; gap:8px; justify-content:center; margin-top:14px; flex-wrap:wrap; }
 .controls{position:relative;}
 #clear-menu{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);display:none;gap:8px;background:var(--panel);border:1px solid #3a4058;border-radius:10px;padding:8px;z-index:20;}
@@ -748,7 +749,7 @@ function weatherLine(){
 }
 
 // ===== СОСТОЯНИЕ =====
-var S = { R:8, C:8, live:null, burned:[], knight:null, mode:'8x8', over:false, degrees:false, second:false, animating:false, fatalCell:null };
+var S = { R:8, C:8, live:null, burned:[], knight:null, mode:'8x8', over:false, degrees:false, second:false, animating:false, fatalCell:null, twoTap:false, tapSel:null };
 /* P25 */ var SNAP = { knight:null, queen:null };
 var D = { active:false, R:8, C:8, liveMask:null, anchors:[], hypos:{}, lens:null, lensMode:false, showDash:true, pickCell:null, degreesOn:false, secondOn:false, level:'amateur', won:false, notes:{}, pickMode:'hypo', pickSnapshot:[] };
 
@@ -870,6 +871,7 @@ function el(id){ return document.getElementById(id); }
 
 function render(){
   el('board').style.display = ''; /* P23 */
+  S.tapSel = null; /* P45B: two-tap состояние сбрасывается перерисовкой */
   if(Q.piece === 'queen'){ qRender(); return; }
   if(D.active){ renderDet(); return; }
   var board = el('board');
@@ -928,9 +930,45 @@ function render(){
   el('status2').textContent = Q.piece === 'queen' ? '' : weatherLine(); /* P24 */
 }
 
+/* P45A: two-tap — только тач-устройства и режим «Второй ход» */
+function lensChase(k){
+  if(D.lens === null || !D.liveMask[k]) return false;
+  var r0 = Math.floor(D.lens/D.C), c0 = D.lens % D.C;
+  var r = Math.floor(k/D.C), c = k % D.C;
+  var dr = Math.abs(r0-r), dc = Math.abs(c0-c);
+  return (dr === 1 && dc === 2) || (dr === 2 && dc === 1);
+}
+function tapClear(){
+  if(hoverFx.length || detHoverFx.length){ onHoverOff(null); detHoverOff(null); }
+  var cells = el('board').children;
+  for(var i=0;i<cells.length;i++) cells[i].classList.remove('tap-sel');
+  S.tapSel = null;
+}
+function tapShow(k){
+  var fe = { currentTarget: { getAttribute: function(n){ return String(k); } } };
+  if(D.active){ detHoverOn(fe); } else { onHoverOn(fe); }
+  var cell = el('board').children[k];
+  if(cell) cell.classList.add('tap-sel');
+  setStatus('Тапните ещё раз — ход на эту клетку', '');
+}
+function tapIntercept(k, r, c){
+  var elig = (!D.active && Q.piece !== 'queen' && !S.animating && S.second && canMoveTo(r,c)) ||
+             (D.active && D.lensMode && D.secondOn && D.lens !== null && !D.won && lensChase(k));
+  if(!elig){
+    if(S.twoTap && S.tapSel !== null){ tapClear(); return true; }
+    return false;
+  }
+  if(!S.twoTap) return false;
+  if(S.tapSel === k){ S.tapSel = null; return false; } /* P45A: повторный тап — исполнить */
+  tapClear();
+  S.tapSel = k;
+  tapShow(k);
+  return true;
+}
 function onCell(e){
   var k = parseInt(e.currentTarget.getAttribute('data-k'), 10);
   var r = Math.floor(k/S.C), c = k%S.C;
+  if(tapIntercept(k, r, c)) return; /* P45A */
   if(D.active){ detCellClick(k); return; }
   if(S.animating) return;
   S.fatalCell = null;
@@ -1498,7 +1536,7 @@ function initUI(){
   el('pick-mode-notes').addEventListener('click', function(){ detSetPickMode('notes'); });
   el('diff-level').addEventListener('change', function(e){ D.level = e.target.value; detNewCase(); });
   el('btn-check').addEventListener('click', doCheck);
-  el('btn-solve').addEventListener('click', function(){ if(Q.piece === 'queen'){ qToSolvable(); } else { doToSolvable(); } }); /* P31 */
+  el('btn-solve').addEventListener('click', function(){ if(Q.piece === 'queen'){ if(Q.q && Q.q.mode === 'euler') qEulerToSolvable(); else qToSolvable(); } else { doToSolvable(); } }); /* P31 P43D */
   el('btn-replay').addEventListener('click', function(){ if(Q.piece === 'queen'){ qReplay(); } else { doReplay(); } }); /* P31 */
   el('btn-restart').addEventListener('click', doRestart);
   el('btn-degrees').addEventListener('click', function(){ if(D.active){ D.degreesOn = !D.degreesOn; this.classList.toggle('active', D.degreesOn); render(); return; } S.degrees = !S.degrees; this.classList.toggle('active', S.degrees); render(); });
@@ -1970,7 +2008,7 @@ function qConnected(q){
   q.edges = s.edges ? s.edges.map(function(e){ return { a:e.a, b:e.b, cells:e.cells.slice(), burned:false }; }) : null;
   q.slidesSol = s.slidesSol ? s.slidesSol.slice() : null;
   q.burnedCells = s.burnedCells ? s.burnedCells.slice() : null;
-  q.pos = q.start; q.hist = []; q.over = false;
+  q.pos = q.start; q.hist = []; q.over = false; S.fatalCell = null; /* P43E */
   return true;
 }
 
@@ -1995,7 +2033,7 @@ function qBuild(name){
     q.burnedCells = new Uint8Array(d.R*d.C);
     q.burnedCells[g.start] = 1;
   }
-  q.pos = g.start; q.hist = []; q.over = false;
+  q.pos = g.start; q.hist = []; q.over = false; S.fatalCell = null; /* P43E */
   /* P25 */ snapQueen(q);
   render();
   setStatus(q.mode === 'euler'
@@ -2300,7 +2338,7 @@ function qLevelBuild(level){
   q.mode = 'euler'; q.uns = false;
   q.grid = g.grid; q.nodes = g.nodes; q.edges = g.edges;
   q.unsolvable = !!g.unsolvable; q.start = g.start; q.pos = g.start; /* P24 */
-  q.hist = []; q.over = false;
+  q.hist = []; q.over = false; S.fatalCell = null; /* P43E */
   /* P25 */ snapQueen(q);
   render();
   var names = { easy:'Простой', medium:'Средний', hard:'Сложный' };
@@ -2325,7 +2363,7 @@ function qCellClick(k){
       if(far.k === k && !e.burned){ edgeTo = es[i]; break; }
     }
     if(edgeTo < 0 && qSameBlob(q, q.pos, k) && k !== q.pos){
-      q.hist.push({ type:'walk', prev:q.pos });
+      q.hist.push({ type:'walk', prev:q.pos, to:k }); /* P43D: назначение walk — для реконструкции состояний */
       q.pos = k; render(); return;
     }
     for(var i=0;i<es.length;i++){
@@ -2337,7 +2375,19 @@ function qCellClick(k){
         q.pos = k;
         if(qAllEdgesBurned(q)){ q.over = true; render(); setStatus('🏆 Победа — все мосты пройдены!', 'ok'); return; }
         render();
-        if(qEdgesAt(q, qNodeIdx(q, q.pos)).length === 0) setStatus('✗ Тупик — с этого узла мостов больше нет.', 'err');
+        /* P43D: тупик эйлера — точный критерий, молния на роковом ходе */
+        if(!qEulerOkFrom(q)){
+          if(!qEulerVerdictAt(q, 0)) setStatus('✗ Карта неэйлерова — обход невозможен.', 'err');
+          else {
+            var fiC2 = qEulerFatalIndex(q);
+            if(fiC2 > 0){
+              var fcC2 = q.hist[fiC2 - 1].prev;
+              S.fatalCell = { r: Math.floor(fcC2 / q.C), c: fcC2 % q.C };
+              render();
+              setStatus('✗ Тупик — решения нет. ⚡ Роковой ход: ' + fiC2 + '.', 'err');
+            } else setStatus('✗ Тупик — решения нет.', 'err');
+          }
+        } else if(qEdgesAt(q, qNodeIdx(q, q.pos)).length === 0) setStatus('С этого узла мостов больше нет — маршрут можно продолжить: перейдите по суше к другому узлу кластера.', '');
         return;
       }
     }
@@ -2427,7 +2477,7 @@ function qModeApply(){
   }
   /* P31: кнопки по режиму ферзя */
   var isCorr = Q.qMode === 'corridor';
-  el('btn-solve').style.display = isCorr ? '' : 'none';
+  el('btn-solve').style.display = ''; /* P43D: «К решаемому» теперь и в эйлере */
   el('btn-replay').style.display = isCorr ? '' : 'none';
   el('btn-impossible').style.display = isCorr ? 'none' : '';
   el('btn-degrees').style.display = isCorr ? 'none' : '';
@@ -2445,7 +2495,7 @@ function qModeSet(mode){
 }
 function qSetPiece(p){
   if(D.active) detSetMode(false);
-  Q.piece = p; qEnsure();
+  Q.piece = p; qEnsure(); S.fatalCell = null; /* P43E */
   el('piece-knight').classList.toggle('active', p === 'knight');
   el('piece-queen').classList.toggle('active', p === 'queen');
   var isQ = p === 'queen';
@@ -2461,7 +2511,7 @@ function qSetPiece(p){
   });
   /* P31: в коридоре — «К решаемому» и «Повтор»; скрыты «Это невозможно» и «Степени» */
   var corr = isQ && Q.qMode === 'corridor';
-  el('btn-solve').style.display = isQ ? (corr ? '' : 'none') : '';
+  el('btn-solve').style.display = ''; /* P43D */
   el('btn-replay').style.display = isQ ? (corr ? '' : 'none') : '';
   el('btn-impossible').style.display = isQ ? (corr ? 'none' : '') : 'none';
   el('btn-degrees').style.display = isQ ? (corr ? 'none' : '') : '';
@@ -2512,7 +2562,142 @@ function qSnapEq(q){
   for(var k = 0; k < n; k++) if(!!aa[k] !== !!bb[k]) return false;
   return true;
 }
-/* P31: «К решаемому» для коридора — P36: откат к последней проверенной решаемой позиции */
+/* P43A: молния коридора — восстановление состояния после k слайдов */
+function qCorrStateAt(q, k){
+  var n = q.R * q.C;
+  var burned = new Uint8Array(n);
+  if(q.start >= 0 && q.start < n) burned[q.start] = 1;
+  var pos = q.start;
+  for(var i = 0; i < k; i++){
+    var h = q.hist[i];
+    if(h.type === 'slide'){
+      for(var j = 0; j < h.cells.length; j++) burned[h.cells[j]] = 1;
+      pos = h.cells[h.cells.length - 1];
+    } else pos = h.prev;
+  }
+  return { burned: burned, pos: pos };
+}
+/* P43A: вердикт решаемости произвольного состояния коридора — подмена q с восстановлением */
+function qCorrSolvVerdict(q, burned, pos){
+  var sb = q.burnedCells, sp = q.pos, sbud = q.budget, stms = q.tmsMs;
+  q.burnedCells = burned; q.pos = pos;
+  q.budget = 150000; q.tmsMs = 400; /* P43A: урезанный бюджет бинпоиска */
+  var rem = qSolPrefix(q);
+  var res;
+  if(rem >= 0) res = { solvable: true, budget: false };
+  else {
+    var v = qCorridorSolve(q);
+    res = (v === 'budget') ? { solvable: false, budget: true } : { solvable: !!v, budget: false };
+  }
+  q.burnedCells = sb; q.pos = sp; q.budget = sbud; q.tmsMs = stms;
+  return res;
+}
+/* P43A: индекс рокового слайда — бинпоиск по истории коридора */
+function qFatalIndexQ(q){
+  var N = q.hist.length;
+  if(!N) return -1;
+  var lo = 1, hi = N, res = -1;
+  while(lo <= hi){
+    var mid = (lo + hi) >> 1;
+    var stt = qCorrStateAt(q, mid);
+    var v = qCorrSolvVerdict(q, stt.burned, stt.pos);
+    if(v.budget) return -2; /* P43A: бюджет не позволил определить роковой ход достоверно */
+    if(!v.solvable){ res = mid; hi = mid - 1; } else lo = mid + 1;
+  }
+  return res;
+}
+/* P43D: точный критерий Эйлера от текущей позиции — стяжка кластеров островов */
+function qEulerOkFrom(q){
+  var ni = qNodeIdx(q, q.pos);
+  /* P44A: позиция может стоять на суше между узлами (walk по кластеру, grid 2) —
+     решаемость оценивается от кластера позиции, а не только от узла */
+  var R = q.R, C = q.C, RC = R * C;
+  var ccId = new Int32Array(RC);
+  for(var z = 0; z < RC; z++) ccId[z] = -1;
+  var ncl = 0, k0, t;
+  var d4 = [[1,0],[-1,0],[0,1],[0,-1]];
+  for(k0 = 0; k0 < RC; k0++){
+    if(q.grid[k0] !== 2 || ccId[k0] >= 0) continue;
+    var stk = [k0]; ccId[k0] = ncl;
+    while(stk.length){
+      var k1 = stk.pop();
+      var r1 = Math.floor(k1 / C), c1 = k1 % C;
+      for(t = 0; t < 4; t++){
+        var rr1 = r1 + d4[t][0], cc1 = c1 + d4[t][1];
+        if(rr1 < 0 || rr1 >= R || cc1 < 0 || cc1 >= C) continue;
+        var kk1 = rr1 * C + cc1;
+        if(q.grid[kk1] === 2 && ccId[kk1] < 0){ ccId[kk1] = ncl; stk.push(kk1); }
+      }
+    }
+    ncl++;
+  }
+  var cl = new Array(q.nodes.length);
+  for(var i = 0; i < q.nodes.length; i++) cl[i] = ccId[q.nodes[i].k];
+  /* P44A: cur — кластер позиции; если позиция не узел, берём кластер её клетки */
+  var cur = (ni >= 0) ? cl[ni] : ccId[q.pos];
+  if(cur < 0) return false; /* позиция вне маршрутных клеток — некорректное состояние */
+  var adj = {}, deg = {};
+  for(var e2 = 0; e2 < q.edges.length; e2++){
+    var e = q.edges[e2];
+    if(e.burned) continue;
+    var ca = cl[e.a], cb = cl[e.b];
+    if(ca === cb) continue; /* петля внутри кластера — на чётность не влияет */
+    if(!adj[ca]) adj[ca] = [];
+    if(!adj[cb]) adj[cb] = [];
+    adj[ca].push(cb); adj[cb].push(ca);
+    deg[ca] = (deg[ca] || 0) + 1;
+    deg[cb] = (deg[cb] || 0) + 1;
+  }
+  var seen = {}, stk2 = [cur];
+  seen[cur] = 1;
+  while(stk2.length){
+    var v = stk2.pop(), l = adj[v];
+    if(!l) continue;
+    for(var j = 0; j < l.length; j++) if(!seen[l[j]]){ seen[l[j]] = 1; stk2.push(l[j]); }
+  }
+  var odd = 0, curOdd = false;
+  for(var key in deg){
+    if(deg[key] % 2 === 1){ odd++; if(+key === cur) curOdd = true; }
+  }
+  if(odd > 2) return false;
+  if(odd === 2 && !curOdd) return false;
+  for(var e3 = 0; e3 < q.edges.length; e3++){
+    if(q.edges[e3].burned) continue;
+    if(!seen[cl[q.edges[e3].a]]) return false;
+  }
+  return true;
+}
+/* P43D: проигрывание первых k ходов эйлеровой карты на живом q с восстановлением */
+function qEulerVerdictAt(q, k){
+  var i;
+  var flags = [];
+  for(i = 0; i < q.edges.length; i++) flags.push(q.edges[i].burned);
+  for(i = 0; i < q.edges.length; i++) q.edges[i].burned = false;
+  var savedPos = q.pos;
+  q.pos = q.start;
+  for(i = 0; i < k; i++){
+    var h = q.hist[i];
+    if(h.type === 'edge') q.edges[h.ei].burned = true;
+    else q.pos = (h.to !== undefined) ? h.to : h.prev;
+  }
+  var ok = qEulerOkFrom(q);
+  for(i = 0; i < q.edges.length; i++) q.edges[i].burned = flags[i];
+  q.pos = savedPos;
+  return ok;
+}
+/* P43D: индекс рокового хода эйлеровой карты — бинпоиск по истории */
+function qEulerFatalIndex(q){
+  var N = q.hist.length;
+  if(!N) return -1;
+  var lo = 1, hi = N, res = -1;
+  while(lo <= hi){
+    var mid = (lo + hi) >> 1;
+    if(!qEulerVerdictAt(q, mid)){ res = mid; hi = mid - 1; } else lo = mid + 1;
+  }
+  return res;
+}
+/* P43B: «К решаемому» коридора — болт на старте рокового слайда, откат до fi−1.
+   P43C: эталон-откат (пошаговая проверка qSolPrefix) удалён. */
 function qToSolvable(){
   var q = Q.q;
   if(!q || q.mode !== 'corridor' || !q.burnedCells){ setStatus('Сначала постройте карту.', 'warn'); return; }
@@ -2521,43 +2706,82 @@ function qToSolvable(){
   var rem = qSolPrefix(q);
   if(rem > 0){ setStatus('Позиция уже решаема — осталось слайдов: ' + rem + '.', ''); return; }
   if(rem === 0){ setStatus('Путь уже доведён до конца.', 'ok'); return; }
-  /* P36: приоритет — откат к последней ПРОВЕРЕННОЙ решаемой позиции (снимок
-     снимается при каждом положительном ответе «Проверить»), а не к старту */
-  if(q.solSnap){
-    var cnt = 0, cntS = 0, k2;
-    for(k2 = 0; k2 < q.burnedCells.length; k2++){ if(q.burnedCells[k2]) cnt++; if(q.solSnap[k2]) cntS++; }
-    if(cnt < cntS || (cnt === cntS && q.pos === q.solPos && qSnapEq(q))){ setStatus('Позиция уже решаема (ранее проверена).', ''); return; }
-    var undone = 0;
-    while(q.hist.length){
-      qUndo();
-      undone++;
-      if(q.pos === q.solPos && qSnapEq(q)){
-        render();
-        var remS = qSolPrefix(q);
-        setStatus(remS >= 0 ? ('Возврат на решаемый путь — отменено слайдов: ' + undone + ', осталось: ' + remS + '.')
-                            : ('Возврат на решаемый путь — отменено слайдов: ' + undone + '.'), '');
-        return;
+  var fi = qFatalIndexQ(q);
+  if(fi === -2){
+    /* P36: бюджет не позволил — откат к последней проверенной решаемой позиции */
+    if(q.solSnap){
+      var cnt = 0, cntS = 0, k2;
+      for(k2 = 0; k2 < q.burnedCells.length; k2++){ if(q.burnedCells[k2]) cnt++; if(q.solSnap[k2]) cntS++; }
+      if(cnt < cntS || (cnt === cntS && q.pos === q.solPos && qSnapEq(q))){ setStatus('Позиция уже решаема (ранее проверена).', ''); return; }
+      var undone = 0;
+      while(q.hist.length){
+        qUndo();
+        undone++;
+        if(q.pos === q.solPos && qSnapEq(q)){
+          render();
+          var remS = qSolPrefix(q);
+          setStatus(remS >= 0 ? ('Возврат на решаемый путь — отменено слайдов: ' + undone + ', осталось: ' + remS + '.')
+                              : ('Возврат на решаемый путь — отменено слайдов: ' + undone + '.'), '');
+          return;
+        }
       }
-    }
-    q.solSnap = null; q.solPos = -1;
-    render();
-    setStatus('Решаемой позиции на этом пути нет.', 'err');
-    return;
-  }
-  var n = 0;
-  while(q.hist.length){
-    qUndo();
-    n++;
-    var r2 = qSolPrefix(q);
-    if(r2 >= 0){
+      q.solSnap = null; q.solPos = -1;
       render();
-      if(r2 === 0) setStatus('Путь уже доведён до конца.', 'ok');
-      else setStatus('Возврат на решаемый путь — отменено слайдов: ' + n + ', осталось: ' + r2 + '.', '');
+      setStatus('Решаемой позиции на этом пути нет.', 'err');
       return;
     }
+    setStatus('Проверка не завершилась — позиция слишком сложная. Попробуйте ещё раз.', 'warn');
+    return;
   }
-  render();
-  setStatus('Решаемой позиции на этом пути нет.', 'err');
+  if(fi < 0){ setStatus('Позиция уже решаема — путь есть.', 'ok'); return; }
+  var fc = q.hist[fi - 1].prev;
+  S.fatalCell = { r: Math.floor(fc / q.C), c: fc % q.C };
+  Q.replaying = true;
+  var target = fi - 1;
+  function tick(){
+    if(!Q.replaying) return;
+    if(q.hist.length > target){
+      var h = q.hist.pop();
+      if(h.type === 'slide') for(var j = 0; j < h.cells.length; j++) q.burnedCells[h.cells[j]] = 0;
+      q.pos = h.prev;
+      render();
+      setStatus('Возврат к роковой точке… осталось ходов: ' + (q.hist.length - target), '');
+      setTimeout(tick, REPLAY_MS);
+    } else {
+      Q.replaying = false; render();
+      setStatus('Роковая точка: ход ' + fi + ' — молния на клетке. Дальше этот ход не повторяйте.', 'warn');
+    }
+  }
+  tick();
+}
+/* P43D: «К решаемому» для эйлеровых карт — болт и откат до рокового хода */
+function qEulerToSolvable(){
+  var q = Q.q;
+  if(!q || q.mode !== 'euler' || !q.nodes){ setStatus('Сначала постройте карту.', 'warn'); return; }
+  if(Q.replaying) return;
+  if(q.over){ setStatus('Карта уже пройдена.', 'ok'); return; }
+  if(!qEulerVerdictAt(q, 0)){ setStatus('✗ Карта неэйлерова — обход невозможен.', 'err'); return; }
+  var fi = qEulerFatalIndex(q);
+  if(fi < 0){ setStatus('Позиция решаема — маршрут есть.', 'ok'); return; }
+  var fc = q.hist[fi - 1].prev;
+  S.fatalCell = { r: Math.floor(fc / q.C), c: fc % q.C };
+  Q.replaying = true;
+  var target = fi - 1;
+  function tick(){
+    if(!Q.replaying) return;
+    if(q.hist.length > target){
+      var h = q.hist.pop();
+      if(h.type === 'edge') q.edges[h.ei].burned = false;
+      q.pos = h.prev;
+      render();
+      setStatus('Возврат к роковой точке… осталось ходов: ' + (q.hist.length - target), '');
+      setTimeout(tick, REPLAY_MS);
+    } else {
+      Q.replaying = false; render();
+      setStatus('Роковая точка: ход ' + fi + ' — молния на клетке. Дальше этот ход не повторяйте.', 'warn');
+    }
+  }
+  tick();
 }
 /* P31: «Повтор» для коридора — анимация пройденных слайдов */
 function qReplay(){
@@ -2608,12 +2832,22 @@ function qReplay(){
 function qDoCheck(){
   var q = Q.q;
   if(!q || (!q.nodes && !q.burnedCells)){ setStatus('Сначала постройте карту.', 'warn'); return; }
-  if(q.mode === 'euler'){
+  if(q.mode === 'euler'){ /* P43D: точный вердикт от текущей позиции */
     if(qAllEdgesBurned(q)){ setStatus('🏆 Все мосты пройдены!', 'ok'); return; }
-    var odd = qOddCount(q), conn = qConnected(q);
-    if(!conn){ setStatus('✗ Граф несвязен — обход невозможен.', 'err'); return; }
-    if(odd > 2){ setStatus('✗ Нечётных узлов ' + odd + ' — обход невозможен (критерий Эйлера).', 'err'); return; }
-    setStatus('✓ Решаемо: нечётных узлов ' + odd + ', граф связен.', 'ok');
+    if(!qEulerOkFrom(q)){
+      if(!qEulerVerdictAt(q, 0)) setStatus('✗ Карта неэйлерова — обход невозможен.', 'err');
+      else {
+        var fiQ = qEulerFatalIndex(q);
+        if(fiQ > 0){
+          var fcQ = q.hist[fiQ - 1].prev;
+          S.fatalCell = { r: Math.floor(fcQ / q.C), c: fcQ % q.C };
+          render();
+          setStatus('✗ Тупик — решения нет. ⚡ Роковой ход: ' + fiQ + '.', 'err');
+        } else setStatus('✗ Тупик — решения нет.', 'err');
+      }
+      return;
+    }
+    setStatus('✓ Решаемо — маршрут от текущей позиции есть.', 'ok');
     return;
   }
   /* P27: быстрый путь — позиция совпадает с префиксом известного решения */
@@ -2622,7 +2856,15 @@ function qDoCheck(){
   var v = qCorridorSolve(q);
   if(v === 'budget') setStatus('Проверка не завершилась — позиция слишком сложная.', 'warn');
   else if(v){ q.solSnap = q.burnedCells.slice(); q.solPos = q.pos; setStatus('✓ Решаемо — путь есть (' + v.length + ' слайдов).', 'ok'); } /* P36 */
-  else setStatus('✗ Тупик — решения нет.', 'err');
+  else { /* P43B: молния в коридорном тупике */
+    var fiD = qFatalIndexQ(q);
+    if(fiD > 0){
+      var fcD = q.hist[fiD - 1].prev;
+      S.fatalCell = { r: Math.floor(fcD / q.C), c: fcD % q.C };
+      render();
+      setStatus('✗ Тупик — решения нет. ⚡ Роковой ход: ' + fiD + '.', 'err');
+    } else setStatus('✗ Тупик — решения нет.', 'err');
+  }
 }
 
 /* P35 (REBUILT): решатель коридора — сортировка кандидатов по сумме степеней
@@ -2843,6 +3085,7 @@ function qRender(){
       else if(q.grid && q.grid[k] === 3) d.classList.add('q-water');
     }
     if(k === q.pos){ d.classList.add('q-queen'); d.textContent = '♛'; }
+    if(S.fatalCell && S.fatalCell.r === r && S.fatalCell.c === c){ var btQ = document.createElement('div'); btQ.className = 'bolt'; btQ.textContent = '⚡'; d.appendChild(btQ); } /* P43E: болт ферзя */
     if(avail[k]) d.classList.add('avail');
     d.addEventListener('click', onCell);
     board.appendChild(d);
@@ -2866,7 +3109,374 @@ function qRender(){
 if(typeof document !== 'undefined' && typeof window !== 'undefined'){
   window.addEventListener('DOMContentLoaded', initUI);
 }
-if(typeof globalThis !== 'undefined'){ globalThis.__API = { solve:solve, fatalMoveIndex:fatalMoveIndex, validatePath:validatePath, classifyMoves:classifyMoves, decideSky:decideSky, W:W, S:S, clampParams:clampParams, buildBoard:buildBoard, buildPreset:buildPreset, canMoveTo:canMoveTo, moveTo:moveTo, undoMove:undoMove, checkPosition:checkPosition, toSolvable:toSolvable, liveCount:liveCount, selectSize:selectSize, doCheck:doCheck, doToSolvable:doToSolvable, doRestart:doRestart, render:render, initUI:initUI, onwardMoves:onwardMoves, onwardDegree:onwardDegree, infoMask:infoMask, D:D, detBuild:detBuild, detNextSlot:detNextSlot, detCheckVerdict:detCheckVerdict, detSetMode:detSetMode, detCellClick:detCellClick, generateCase:generateCase, Q:Q, qGenEuler:qGenEuler, qSetPiece:qSetPiece, qBuild:qBuild, qCellClick:qCellClick, qUndo:qUndo, qDoImpossible:qDoImpossible, qDoCheck:qDoCheck, snapKnight:snapKnight, snapQueen:snapQueen, restoreKnight:restoreKnight, restoreQueen:restoreQueen, SNAP:SNAP }; }
+/* ================= P41: localStorage-персистентность ================= */
+/* P41A: bpCopy/bpSnapshot — снимок полного состояния коня/детектива/ферзя */
+function bpCopy(v) {
+  if (v === null || typeof v !== 'object') return v;
+  if (v instanceof Uint8Array) return Array.from(v);
+  if (Array.isArray(v)) return v.map(bpCopy);
+  var o = {};
+  for (var k in v) o[k] = bpCopy(v[k]);
+  return o;
+}
+function bpSnapshot() {
+  var s = { v:1, piece:Q.piece, qMode:Q.qMode || null, level:W.level, knight:null, det:null, queen:null, snapQueen:null };
+  if (Q.piece === 'knight') {
+    s.knight = {
+      R:+S.R, C:+S.C, mode:S.mode, total:+(S.total || 0), over:!!S.over,
+      degrees:!!S.degrees, second:!!S.second, fatalCell:(S.fatalCell ? S.fatalCell.r * S.C + S.fatalCell.c : null), /* P43E */
+      live:Array.from(S.live), burned:bpCopy(S.burned),
+      knight:{ r:S.knight.r, c:S.knight.c, k:S.knight.k },
+      snap:(SNAP.knight ? bpCopy(SNAP.knight) : null)
+    };
+    if (D.active) {
+      s.det = {
+        R:+D.R, C:+D.C, level:D.level, showDash:!!D.showDash,
+        truePath:bpCopy(D.truePath), anchors:bpCopy(D.anchors),
+        hypos:bpCopy(D.hypos), notes:bpCopy(D.notes),
+        lens:D.lens, lensMode:!!D.lensMode,
+        degreesOn:!!D.degreesOn, secondOn:!!D.secondOn,
+        won:!!D.won, pickMode:(D.pickMode || 'hypo'),
+        liveMask:Array.from(D.liveMask)
+      };
+    }
+  } else if (Q.piece === 'queen' && Q.q) {
+    var q = Q.q;
+    s.queen = {
+      R:q.R, C:q.C, K:+(q.K || 0), W:+(q.W || 0), M:+(q.M || 0), N:+(q.N || 0), mode:q.mode, uns:!!q.uns,
+      grid:Array.from(q.grid), nodes:bpCopy(q.nodes), edges:bpCopy(q.edges),
+      slides:bpCopy(q.slides), burnedCells:(q.burnedCells ? Array.from(q.burnedCells) : null),
+      pos:q.pos, start:q.start, hist:bpCopy(q.hist),
+      over:!!q.over, unsolvable:!!q.unsolvable, slidesSol:(q.slidesSol ? bpCopy(q.slidesSol) : null),
+      totalCells:q.totalCells || 0,
+      fatalCell:(S.fatalCell ? S.fatalCell.r * q.C + S.fatalCell.c : null) /* P43E */
+    };
+    s.snapQueen = (SNAP.queen ? bpCopy(SNAP.queen) : null);
+  }
+  return s;
+}
+/* P41B: bpValid — санитарная проверка снимка (после JSON round-trip) */
+function bpIsInt(x) { return (typeof x === 'number' && isFinite(x) && Math.floor(x) === x); }
+function bpU8(a, n) {
+  if (!Array.isArray(a) || a.length !== n) return false;
+  for (var i = 0; i < n; i++) if (a[i] !== 0 && a[i] !== 1) return false;
+  return true;
+}
+function bpValid(s) {
+  if (!s || typeof s !== 'object' || s.v !== 1) return false;
+  if (s.piece !== 'knight' && s.piece !== 'queen') return false;
+  if (!bpIsInt(s.level) || s.level < 0 || s.level > 4) return false;
+  if (s.qMode !== null && s.qMode !== 'euler' && s.qMode !== 'corridor') return false;
+  if (s.piece === 'queen' && s.det) return false;
+  var i, j, k, keys, n, cnt, seen, N;
+  if (s.piece === 'knight') {
+    var kn = s.knight;
+    if (!kn || typeof kn !== 'object') return false;
+    if (!bpIsInt(kn.R) || !bpIsInt(kn.C) || kn.R < 5 || kn.R > 12 || kn.C < 5 || kn.C > 12 || kn.R * kn.C > 64) return false;
+    n = kn.R * kn.C;
+    if (kn.mode !== '5' && kn.mode !== '6' && kn.mode !== '7' && kn.mode !== '8' && kn.mode !== 'custom') return false;
+    if (!bpIsInt(kn.total) || kn.total < 0 || kn.total > 4096) return false;
+    if (typeof kn.over !== 'boolean' || typeof kn.degrees !== 'boolean' || typeof kn.second !== 'boolean') return false;
+    if (kn.fatalCell !== null && (!bpIsInt(kn.fatalCell) || kn.fatalCell < 0 || kn.fatalCell >= n)) return false;
+    if (!bpU8(kn.live, n)) return false;
+    cnt = 0;
+    for (i = 0; i < n; i++) if (kn.live[i]) cnt++;
+    if (cnt === 0) return false;
+    if (!kn.knight || !bpIsInt(kn.knight.r) || !bpIsInt(kn.knight.c) || !bpIsInt(kn.knight.k)) return false;
+    if (kn.knight.r < 0 || kn.knight.r >= kn.R || kn.knight.c < 0 || kn.knight.c >= kn.C) return false;
+    if (kn.knight.k !== kn.knight.r * kn.C + kn.knight.c) return false;
+    if (!kn.live[kn.knight.k]) return false;
+    if (!Array.isArray(kn.burned) || kn.burned.length > 4096) return false;
+    seen = {};
+    for (i = 0; i < kn.burned.length; i++) {
+      var bb = kn.burned[i];
+      if (!bb || typeof bb !== 'object') return false;
+      if (!bpIsInt(bb.r) || !bpIsInt(bb.c) || !bpIsInt(bb.n)) return false;
+      if (bb.r < 0 || bb.r >= kn.R || bb.c < 0 || bb.c >= kn.C || bb.n < 1 || bb.n > kn.burned.length) return false;
+      if (bb.n !== i + 1) return false;
+      var bk = bb.r * kn.C + bb.c;
+      if (seen[bk]) return false;
+      seen[bk] = 1;
+      if (kn.live[bk]) return false;
+    }
+    if (kn.snap !== null && (typeof kn.snap !== 'object' || !bpU8(kn.snap.live, n))) return false;
+    if (s.det) {
+      var d = s.det;
+      if (!bpIsInt(d.R) || !bpIsInt(d.C) || d.R < 5 || d.R > 12 || d.C < 5 || d.C > 12 || d.R * d.C > 64) return false;
+      var dn = d.R * d.C;
+      if (['novice','amateur','inspector'].indexOf(d.level) < 0) return false;
+      if (typeof d.showDash !== 'boolean' || typeof d.lensMode !== 'boolean' ||
+          typeof d.degreesOn !== 'boolean' || typeof d.secondOn !== 'boolean' || typeof d.won !== 'boolean') return false;
+      if (d.pickMode !== 'hypo' && d.pickMode !== 'notes') return false;
+      if (!bpU8(d.liveMask, dn)) return false;
+      cnt = 0;
+      for (i = 0; i < dn; i++) if (d.liveMask[i]) cnt++;
+      if (!Array.isArray(d.truePath) || d.truePath.length !== cnt) return false;
+      seen = {};
+      for (i = 0; i < d.truePath.length; i++) {
+        k = d.truePath[i];
+        if (!bpIsInt(k) || k < 0 || k >= dn || !d.liveMask[k] || seen[k]) return false;
+        seen[k] = 1;
+      }
+      N = d.truePath.length;
+      if (!Array.isArray(d.anchors) || d.anchors.length === 0 || d.anchors.length > N) return false;
+      for (i = 0; i < d.anchors.length; i++) {
+        var an = d.anchors[i];
+        if (!an || typeof an !== 'object' || !bpIsInt(an.k) || !bpIsInt(an.num)) return false;
+        if (an.num < 1 || an.num > N || (i > 0 && an.num <= d.anchors[i - 1].num)) return false;
+        if (an.k !== d.truePath[an.num - 1]) return false;
+      }
+      if (typeof d.hypos !== 'object' || d.hypos === null || Array.isArray(d.hypos)) return false;
+      keys = Object.keys(d.hypos);
+      if (keys.length > N) return false;
+      for (i = 0; i < keys.length; i++) {
+        k = +keys[i];
+        if (!bpIsInt(k) || k < 0 || k >= dn || !d.liveMask[k]) return false;
+        var hv = d.hypos[keys[i]];
+        if (!bpIsInt(hv) || hv < 1 || hv > N) return false;
+        /* P42A: гипотеза может не совпадать с истинным путём — она стирается detEraseWrong */
+      }
+      if (typeof d.notes !== 'object' || d.notes === null || Array.isArray(d.notes)) return false;
+      keys = Object.keys(d.notes);
+      if (keys.length > dn) return false;
+      for (i = 0; i < keys.length; i++) {
+        k = +keys[i];
+        if (!bpIsInt(k) || k < 0 || k >= dn || !d.liveMask[k]) return false;
+        var arr = d.notes[keys[i]];
+        if (!Array.isArray(arr) || arr.length > 4) return false;
+        var used = {};
+        for (j = 0; j < arr.length; j++) {
+          if (!bpIsInt(arr[j]) || arr[j] < 1 || arr[j] > N || used[arr[j]]) return false;
+          used[arr[j]] = 1;
+        }
+      }
+      if (d.lens !== null && (!bpIsInt(d.lens) || d.lens < 0 || d.lens >= dn || !d.liveMask[d.lens])) return false;
+    }
+  } else {
+    var q = s.queen;
+    if (!q || typeof q !== 'object') return false;
+    if (!bpIsInt(q.R) || !bpIsInt(q.C) || q.R < 4 || q.R > 12 || q.C < 4 || q.C > 12) return false;
+    var qn = q.R * q.C;
+    if (q.mode !== 'euler' && q.mode !== 'corridor') return false;
+    if (s.qMode !== null && s.qMode !== q.mode) return false;
+    if (typeof q.uns !== 'boolean' || typeof q.over !== 'boolean' || typeof q.unsolvable !== 'boolean') return false;
+    if (!bpIsInt(q.W) || q.W < 0 || q.W > qn) return false;
+    var qf = ['K','M','N'];
+    for (i = 0; i < qf.length; i++) if (!bpIsInt(q[qf[i]]) || q[qf[i]] < 0 || q[qf[i]] > qn) return false;
+    if (!bpIsInt(q.pos) || q.pos < 0 || q.pos >= qn) return false;
+    if (!bpIsInt(q.start) || q.start < 0 || q.start >= qn) return false;
+    if (!bpIsInt(q.totalCells) || q.totalCells < 0 || q.totalCells > qn) return false;
+    if (q.fatalCell !== null && q.fatalCell !== undefined && (!bpIsInt(q.fatalCell) || q.fatalCell < 0 || q.fatalCell >= qn)) return false; /* P43E */
+    for (i = 0; i < qn; i++) if (q.grid[i] !== 0 && q.grid[i] !== 1 && q.grid[i] !== 2 && q.grid[i] !== 3) return false;
+    if (q.slidesSol !== null && !Array.isArray(q.slidesSol)) return false;
+    if (s.snapQueen !== null && typeof s.snapQueen !== 'object') return false;
+    if (q.mode === 'euler') {
+      if (q.grid[q.pos] !== 2 || q.grid[q.start] !== 2) return false;
+      if (!Array.isArray(q.nodes)) return false;
+      if (!Array.isArray(q.edges) || q.edges.length > qn * 4) return false;
+      var edgeBurn = {};
+      for (i = 0; i < q.edges.length; i++) {
+        var e = q.edges[i];
+        if (!e || typeof e !== 'object') return false;
+        if (!bpIsInt(e.a) || !bpIsInt(e.b) || e.a < 0 || e.b < 0 || e.a >= q.nodes.length || e.b >= q.nodes.length) return false;
+        if (q.grid[q.nodes[e.a].k] !== 2 || q.grid[q.nodes[e.b].k] !== 2) return false;
+        if (!Array.isArray(e.cells) || e.cells.length === 0 || e.cells.length > qn) return false;
+        for (j = 0; j < e.cells.length; j++) { var cc = e.cells[j]; if (!bpIsInt(cc) || cc < 0 || cc >= qn) return false; }
+        if (typeof e.burned !== 'boolean') return false;
+        if (e.burned) edgeBurn[i] = 1;
+      }
+      if (!Array.isArray(q.hist) || q.hist.length > qn * 4) return false;
+      var heCnt = 0;
+      for (i = 0; i < q.hist.length; i++) {
+        var h = q.hist[i];
+        if (!h || typeof h !== 'object') return false;
+        if (h.type === 'edge') {
+          if (!bpIsInt(h.ei) || h.ei < 0 || h.ei >= q.edges.length || !edgeBurn[h.ei]) return false;
+          heCnt++;
+        } else if (h.type === 'walk') {
+          if (!bpIsInt(h.prev) || h.prev < 0 || h.prev >= qn || q.grid[h.prev] !== 2) return false;
+          if (h.to !== undefined && (!bpIsInt(h.to) || h.to < 0 || h.to >= qn || q.grid[h.to] !== 2)) return false; /* P43D */
+        } else return false;
+      }
+      if (heCnt !== Object.keys(edgeBurn).length) return false;
+    } else {
+      if (q.nodes !== null || q.edges !== null) return false;
+      if (!Array.isArray(q.hist) || q.hist.length > qn) return false;
+      if (q.burnedCells === null || !bpU8(q.burnedCells, qn)) return false;
+      if (q.totalCells < 1) return false;
+      var bcnt = 0, hcnt = 0;
+      for (i = 0; i < qn; i++) if (q.burnedCells[i]) bcnt++;
+      if (!q.burnedCells[q.start] || !q.burnedCells[q.pos]) return false;
+      for (i = 0; i < q.hist.length; i++) {
+        var h2 = q.hist[i];
+        if (!h2 || typeof h2 !== 'object' || h2.type !== 'slide') return false;
+        if (!bpIsInt(h2.prev) || h2.prev < 0 || h2.prev >= qn || q.grid[h2.prev] === 3 || !q.burnedCells[h2.prev]) return false;
+        if (!Array.isArray(h2.cells) || h2.cells.length === 0 || h2.cells.length > qn) return false;
+        for (j = 0; j < h2.cells.length; j++) {
+          var c2 = h2.cells[j];
+          if (!bpIsInt(c2) || c2 < 0 || c2 >= qn || q.grid[c2] === 3) return false;
+        }
+        hcnt += h2.cells.length;
+      }
+      if (bcnt !== hcnt + 1) return false;
+    }
+  }
+  return true;
+}
+/* P41C: bpToU8/bpApply — восстановление прямым присвоением (без пересборки уровней) */
+function bpToU8(a, n) { var u = new Uint8Array(n); for (var i = 0; i < n; i++) u[i] = a[i] ? 1 : 0; return u; }
+function bpApply(s) {
+  Q.piece = s.piece;
+  if (s.piece === 'knight') {
+    var kn = s.knight;
+    S.R = kn.R; S.C = kn.C; S.mode = kn.mode; S.total = kn.total;
+    S.over = kn.over; S.degrees = kn.degrees; S.second = kn.second;
+    S.fatalCell = (kn.fatalCell === null || kn.fatalCell === undefined) ? null : { r:Math.floor(kn.fatalCell / kn.C), c:kn.fatalCell % kn.C }; /* P43E */
+    S.live = bpToU8(kn.live, kn.R * kn.C);
+    S.burned = bpCopy(kn.burned);
+    S.knight = { r:kn.knight.r, c:kn.knight.c, k:kn.knight.k };
+    S.animating = false;
+    SNAP.knight = (kn.snap ? bpCopy(kn.snap) : null);
+    Q.qMode = s.qMode || Q.qMode; /* P42B: qMode восстанавливается и в ветке коня */
+    W.level = s.level;
+    W.cache.clear(); W.lastKey = null; W.lastRes = null; W.last = null;
+    if (s.det) {
+      var d = s.det;
+      D.active = true;
+      D.R = d.R; D.C = d.C; D.level = d.level; D.showDash = d.showDash;
+      D.truePath = bpCopy(d.truePath); D.anchors = bpCopy(d.anchors);
+      D.hypos = bpCopy(d.hypos); D.notes = bpCopy(d.notes);
+      D.lens = d.lens; D.lensMode = d.lensMode;
+      D.degreesOn = d.degreesOn; D.secondOn = d.secondOn;
+      D.won = d.won; D.pickMode = d.pickMode;
+      D.liveMask = bpToU8(d.liveMask, d.R * d.C);
+      D.pickCell = null; D.pickSnapshot = [];
+    } else {
+      D.active = false; D.hypos = {}; D.lens = null; D.lensMode = false; D.won = false;
+      D.notes = {}; D.pickMode = 'hypo'; D.pickSnapshot = []; D.pickCell = null;
+    }
+    render();
+    setStatus('Партия восстановлена из сохранения.', '');
+  } else {
+    var q = s.queen;
+    Q.qMode = s.qMode || q.mode;
+    Q.q = {
+      R:q.R, C:q.C, K:q.K, W:q.W, M:q.M, N:q.N, mode:q.mode, uns:q.uns,
+      grid:Uint8Array.from(q.grid),
+      nodes:bpCopy(q.nodes), edges:bpCopy(q.edges), slides:bpCopy(q.slides),
+      burnedCells:(q.burnedCells ? bpToU8(q.burnedCells, q.R * q.C) : null),
+      pos:q.pos, start:q.start, hist:bpCopy(q.hist),
+      over:q.over, unsolvable:q.unsolvable, slidesSol:bpCopy(q.slidesSol),
+      totalCells:q.totalCells
+    };
+    Q.replaying = false;
+    SNAP.queen = (s.snapQueen ? bpCopy(s.snapQueen) : null);
+    qSetPiece('queen');
+    S.fatalCell = (q.fatalCell === null || q.fatalCell === undefined) ? null : { r:Math.floor(q.fatalCell / q.C), c:q.fatalCell % q.C }; /* P43E */
+    setStatus('Партия восстановлена из сохранения.', '');
+  }
+}
+/* P41D: bpSyncUI/bpSave/bpLoad — синхронизация UI без пересборки, запись и загрузка */
+function bpSyncUI() {
+  if (typeof document === 'undefined') return;
+  var pk = el('piece-knight'), pq = el('piece-queen');
+  if (pk) pk.classList.toggle('active', Q.piece === 'knight');
+  if (pq) pq.classList.toggle('active', Q.piece === 'queen');
+  if (Q.piece === 'queen') {
+    var spQ = document.querySelector('.sizes'); if (spQ) spQ.style.display = 'none';
+    el('custom-panel').style.display = 'none';
+    el('btn-build').style.display = 'none';
+    var wpQ = document.querySelector('.weather-panel'); if (wpQ) wpQ.style.display = 'none';
+    var mpQ = el('mode-panel'); if (mpQ) mpQ.style.display = 'none';
+    el('diff-panel').style.display = 'none';
+    el('q-levels').style.display = (Q.qMode === 'corridor') ? 'none' : 'flex';
+    ['btn-second','btn-lens','btn-dash'].forEach(function(id){ el(id).style.display = 'none'; });
+    qModeApply();
+    return;
+  }
+  var sp = document.querySelector('.sizes'); if (sp) sp.style.display = '';
+  el('btn-build').style.display = '';
+  var wp = document.querySelector('.weather-panel'); if (wp) wp.style.display = 'flex';
+  var mp = el('mode-panel'); if (mp) mp.style.display = 'flex';
+  el('q-levels').style.display = 'none';
+  var isCustom = (S.mode === 'custom');
+  el('custom-panel').style.display = isCustom ? 'flex' : 'none';
+  var btns = document.querySelectorAll('.size-btn');
+  for (var b of btns) b.classList.toggle('active', b.getAttribute('data-size') === S.mode);
+  var wl = el('weather-level');
+  if (wl) {
+    for (var oi = 0; oi < wl.options.length; oi++) {
+      if (wl.options[oi].value === String(W.level)) { wl.value = String(W.level); break; }
+    }
+  }
+  if (D.active) {
+    el('mode-classic').classList.remove('active');
+    el('mode-detective').classList.add('active');
+    el('btn-undo').style.display = 'none'; el('btn-solve').style.display = 'none';
+    el('btn-degrees').style.display = 'none'; el('btn-second').style.display = 'none'; el('btn-replay').style.display = 'none';
+    el('btn-lens').style.display = ''; el('btn-lens').classList.toggle('active', D.lensMode);
+    el('btn-clear').style.display = ''; el('btn-clear').classList.remove('active');
+    el('btn-dash').style.display = ''; el('btn-dash').classList.toggle('active', D.showDash);
+    el('diff-panel').style.display = 'flex';
+    el('num-picker').style.display = 'none';
+    el('weather-level').parentNode.style.display = 'none';
+    var dl = el('diff-level');
+    if (dl && ['novice','amateur','inspector'].indexOf(D.level) >= 0) dl.value = D.level;
+  } else {
+    el('mode-classic').classList.add('active');
+    el('mode-detective').classList.remove('active');
+    el('btn-undo').style.display = ''; el('btn-solve').style.display = '';
+    el('btn-degrees').style.display = ''; el('btn-second').style.display = ''; el('btn-replay').style.display = '';
+    el('btn-degrees').classList.toggle('active', S.degrees);
+    el('btn-second').classList.toggle('active', S.second);
+    el('btn-lens').style.display = 'none'; el('btn-clear').style.display = 'none';
+    el('btn-dash').style.display = 'none';
+    el('diff-panel').style.display = 'none';
+    el('num-picker').style.display = 'none';
+    el('weather-level').parentNode.style.display = '';
+  }
+}
+function bpSave() {
+  if (typeof document === 'undefined') return;
+  try {
+    var snap = bpSnapshot();
+    if (bpValid(snap)) localStorage.setItem('bp_save_v1', JSON.stringify(snap));
+  } catch (e) {}
+}
+function bpLoad() {
+  if (typeof document === 'undefined') return;
+  try {
+    var raw = localStorage.getItem('bp_save_v1');
+    if (!raw) return;
+    var s = null;
+    try { s = JSON.parse(raw); } catch (e) { return; }
+    if (!bpValid(s)) return;
+    bpApply(s);
+    bpSyncUI();
+  } catch (e) {}
+}
+if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+  if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', bpLoad);
+  else bpLoad();
+  window.addEventListener('beforeunload', bpSave);
+  window.addEventListener('pagehide', bpSave);
+  setInterval(bpSave, 3000);
+}
+
+/* P45C: детект тач-устройства — активирует two-tap только на таче */
+function p45Detect(){
+  try {
+    if(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(hover: none)').matches) S.twoTap = true;
+  } catch(err) {}
+  try {
+    if(typeof document !== 'undefined' && document.addEventListener)
+      document.addEventListener('touchstart', function(){ S.twoTap = true; }, { passive:true, once:true });
+  } catch(err) {}
+  return S.twoTap;
+}
+p45Detect();
+
+if(typeof globalThis !== 'undefined'){ globalThis.__API = { solve:solve, fatalMoveIndex:fatalMoveIndex, validatePath:validatePath, classifyMoves:classifyMoves, decideSky:decideSky, W:W, S:S, clampParams:clampParams, buildBoard:buildBoard, buildPreset:buildPreset, canMoveTo:canMoveTo, moveTo:moveTo, undoMove:undoMove, checkPosition:checkPosition, toSolvable:toSolvable, liveCount:liveCount, selectSize:selectSize, doCheck:doCheck, doToSolvable:doToSolvable, doRestart:doRestart, render:render, initUI:initUI, onwardMoves:onwardMoves, onwardDegree:onwardDegree, infoMask:infoMask, p45Detect:p45Detect, D:D, detBuild:detBuild, detNextSlot:detNextSlot, detCheckVerdict:detCheckVerdict, detSetMode:detSetMode, detCellClick:detCellClick, generateCase:generateCase, Q:Q, qGenEuler:qGenEuler, qSetPiece:qSetPiece, qBuild:qBuild, qCellClick:qCellClick, qUndo:qUndo, qDoImpossible:qDoImpossible, qDoCheck:qDoCheck, snapKnight:snapKnight, snapQueen:snapQueen, restoreKnight:restoreKnight, restoreQueen:restoreQueen, SNAP:SNAP }; }
 
 
 
