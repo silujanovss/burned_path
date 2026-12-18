@@ -2375,17 +2375,13 @@ function qCellClick(k){
         q.pos = k;
         if(qAllEdgesBurned(q)){ q.over = true; render(); setStatus('🏆 Победа — все мосты пройдены!', 'ok'); return; }
         render();
-        /* P43D: тупик эйлера — точный критерий, молния на роковом ходе */
+        /* P46A: тупик эйлера — точный критерий; болт не ставится автоматически, только по «Проверить» */
         if(!qEulerOkFrom(q)){
           if(!qEulerVerdictAt(q, 0)) setStatus('✗ Карта неэйлерова — обход невозможен.', 'err');
           else {
             var fiC2 = qEulerFatalIndex(q);
-            if(fiC2 > 0){
-              var fcC2 = q.hist[fiC2 - 1].prev;
-              S.fatalCell = { r: Math.floor(fcC2 / q.C), c: fcC2 % q.C };
-              render();
-              setStatus('✗ Тупик — решения нет. ⚡ Роковой ход: ' + fiC2 + '.', 'err');
-            } else setStatus('✗ Тупик — решения нет.', 'err');
+            /* P46A */ if(fiC2 > 0) setStatus('✗ Тупик — решения нет. Роковой ход: ' + fiC2 + '.', 'err');
+            else setStatus('✗ Тупик — решения нет.', 'err');
           }
         } else if(qEdgesAt(q, qNodeIdx(q, q.pos)).length === 0) setStatus('С этого узла мостов больше нет — маршрут можно продолжить: перейдите по суше к другому узлу кластера.', '');
         return;
@@ -2677,7 +2673,11 @@ function qEulerVerdictAt(q, k){
   q.pos = q.start;
   for(i = 0; i < k; i++){
     var h = q.hist[i];
-    if(h.type === 'edge') q.edges[h.ei].burned = true;
+    if(h.type === 'edge'){
+      q.edges[h.ei].burned = true;
+      var eR = q.edges[h.ei], niR = qNodeIdx(q, q.pos);
+      if(niR >= 0) q.pos = (eR.a === niR) ? q.nodes[eR.b].k : q.nodes[eR.a].k; /* P46B */
+    }
     else q.pos = (h.to !== undefined) ? h.to : h.prev;
   }
   var ok = qEulerOkFrom(q);
