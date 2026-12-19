@@ -29,6 +29,7 @@ h1 { text-align:center; font-size: 26px; margin-bottom: 16px; }
 .controls { display:flex; gap:8px; justify-content:center; margin-top:14px; flex-wrap:wrap; }
 .controls{position:relative;}
 #clear-menu{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);display:none;gap:8px;background:var(--panel);border:1px solid #3a4058;border-radius:10px;padding:8px;z-index:20;}
+#restart-menu{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);display:none;gap:8px;background:var(--panel);border:1px solid #3a4058;border-radius:10px;padding:8px;z-index:20;}
 .ctl { background:var(--panel); color:#cfd3e4; border:1px solid #3a4058; border-radius:8px; padding:9px 14px; cursor:pointer; font-size:14px; }
 .status { text-align:center; margin-top:12px; min-height:20px; font-size:14px; }
 .status.ok { color:#6ee7a0; }
@@ -100,8 +101,9 @@ footer { text-align:center; color:#7c82a0; margin-top:14px; font-size:13px; }
     <button class="ctl q-level" data-lvl="hard">Сложный</button>
   </div>
   <div class="custom-panel" id="q-mode-row" style="display:none"> <!-- P28: переключатель режимов ферзя -->
-    <button class="ctl q-mode-btn" id="q-mode-euler">Острова и Мосты</button>
+    <!-- P47A: «Суша» слева — аналог «Классики» коня; специфичный режим справа -->
     <button class="ctl q-mode-btn" id="q-mode-corridor">Суша</button>
+    <button class="ctl q-mode-btn" id="q-mode-euler">Острова и Мосты</button>
   </div>
   <div class="custom-panel" id="q-corr-panel" style="display:none"> <!-- P28: параметры Суши (гамильтонов коридор) -->
     <label>Высота <input id="qR" type="number" min="5" max="12" value="7"></label>
@@ -138,7 +140,9 @@ footer { text-align:center; color:#7c82a0; margin-top:14px; font-size:13px; }
     <button class="ctl" id="btn-check">🔍 Проверить</button>
     <button class="ctl" id="btn-solve">→ К решаемому</button>
 <button class="ctl" id="btn-replay">▶ Повтор</button>
+    <button class="ctl" id="btn-skip" style="display:none">⏭ Пропустить</button> <!-- P47B -->
     <button class="ctl" id="btn-restart">⟲ Заново</button>
+    <div id="restart-menu" style="display:none"><button class="ctl" id="restart-yes">Да, заново</button><button class="ctl" id="restart-no">Отмена</button></div> <!-- P47C -->
     <button class="ctl" id="btn-impossible" style="display:none">⛔ Это невозможно</button>
     <button class="ctl" id="btn-degrees">🔢 Степени</button>
     <button class="ctl" id="btn-second">👁 Второй ход</button>
@@ -1048,6 +1052,7 @@ function doCheck(){
 }
 
 var REPLAY_MS = 500;
+var REPLAY = null;
 function fatalMoveIndex(){
   if(!S.burned.length) return -1;
   if(checkPosition().verdict !== 'dead') return -1;
@@ -1075,6 +1080,8 @@ function doReplay(){
   if(!S.burned.length){ setStatus('Маршрут пуст — повторять нечего.', ''); return; }
   S.animating = true;
   var board = el('board'), seq = S.burned, realK = S.knight.k;
+  REPLAY = { kind:'knight', seq:seq, realK:realK, visK:realK, C:S.C };
+  el('btn-skip').style.display = '';
   for(var i=0;i<seq.length;i++){
     var d = board.children[seq[i].r*S.C+seq[i].c];
     d.classList.add('rep-seq');
@@ -1088,8 +1095,10 @@ function doReplay(){
     if(i < seq.length){
       vis = board.children[seq[i].r*S.C+seq[i].c];
       vis.classList.add('knight');
+      if(REPLAY) REPLAY.visK = seq[i].r*S.C+seq[i].c;
       setTimeout(function(){ step(i+1); }, REPLAY_MS);
     } else {
+      REPLAY = null; el('btn-skip').style.display = 'none';
       board.children[realK].classList.add('knight');
       S.animating = false;
       for(var j=0;j<seq.length;j++){
@@ -1100,6 +1109,32 @@ function doReplay(){
     }
   }
   step(0);
+}
+/* P47B: «Пропустить» — мгновенно завершить активный повтор */
+function replaySkip(){
+  if(!REPLAY) return;
+  var r = REPLAY; REPLAY = null;
+  el('btn-skip').style.display = 'none';
+  var board = el('board');
+  if(r.kind === 'knight'){
+    S.animating = false;
+    var dv = board.children[r.visK];
+    if(dv) dv.classList.remove('knight');
+    board.children[r.realK].classList.add('knight');
+  } else {
+    Q.replaying = false;
+    var dq = board.children[r.visK];
+    if(dq) dq.classList.remove('q-queen');
+    board.children[r.realK].classList.add('q-queen');
+  }
+  for(var j=0;j<r.seq.length;j++){
+    var key = (r.kind === 'knight') ? (r.seq[j].r * r.C + r.seq[j].c) : r.seq[j];
+    var dc = board.children[key];
+    if(!dc) continue;
+    dc.classList.remove('rep-seq'); dc.classList.remove('rep-dim'); dc.style.animationDelay = '';
+  }
+  render();
+  setStatus('Повтор пропущен.', '');
 }
 function doToSolvable(){
   if(S.animating) return;
@@ -1124,7 +1159,15 @@ function doToSolvable(){
   tick();
 }
 
-function doRestart(){ S.fatalCell = null; S.animating = false; /* P25 */
+/* P47C: подтверждение «Заново» — спрашиваем, только если есть что терять */
+function restartMenu(show){ el('restart-menu').style.display = show ? 'flex' : 'none'; }
+function restartHasProgress(){
+  if(D.active) return Object.keys(D.hypos).length > 0 || Object.keys(D.notes).length > 0;
+  if(Q.piece === 'queen') return !!(Q.q && Q.q.hist && Q.q.hist.length);
+  return S.burned.length > 0;
+}
+function doRestart(){ REPLAY = null; el('btn-skip').style.display = 'none'; restartMenu(false); /* P47B P47C */
+  S.fatalCell = null; S.animating = false; /* P25 */
   if(Q.piece === 'queen'){ Q.replaying = false; /* P31 */ /* P25 */
     if(restoreQueen()){ render(); setStatus('Карта восстановлена с начала.', ''); }
     else if(Q.q && Q.q.grid){ qBuild(S.mode); } /* P25 */
@@ -1167,7 +1210,7 @@ function detBuild(pR, pC, pU){
   D.hypos = {}; D.lens = null; D.lensMode = false; D.won = false;
   detClearMenu(false);
   el('btn-undo').style.display = 'none'; el('btn-solve').style.display = 'none';
-  el('btn-degrees').style.display = 'none'; el('btn-second').style.display = 'none'; el('btn-replay').style.display = 'none';
+  el('btn-degrees').style.display = 'none'; el('btn-second').style.display = 'none'; el('btn-replay').style.display = 'none'; el('btn-skip').style.display = 'none';
   el('btn-lens').style.display = ''; el('btn-lens').classList.toggle('active', D.lensMode);
   el('btn-clear').style.display = ''; el('btn-clear').classList.remove('active');
   el('btn-dash').style.display = ''; el('btn-dash').classList.toggle('active', D.showDash);
@@ -1538,7 +1581,10 @@ function initUI(){
   el('btn-check').addEventListener('click', doCheck);
   el('btn-solve').addEventListener('click', function(){ if(Q.piece === 'queen'){ if(Q.q && Q.q.mode === 'euler') qEulerToSolvable(); else qToSolvable(); } else { doToSolvable(); } }); /* P31 P43D */
   el('btn-replay').addEventListener('click', function(){ if(Q.piece === 'queen'){ qReplay(); } else { doReplay(); } }); /* P31 */
-  el('btn-restart').addEventListener('click', doRestart);
+  el('btn-skip').addEventListener('click', replaySkip);
+  el('btn-restart').addEventListener('click', function(){ if(restartHasProgress()) restartMenu(true); else doRestart(); }); /* P47C */
+  el('restart-yes').addEventListener('click', function(){ restartMenu(false); doRestart(); });
+  el('restart-no').addEventListener('click', function(){ restartMenu(false); });
   el('btn-degrees').addEventListener('click', function(){ if(D.active){ D.degreesOn = !D.degreesOn; this.classList.toggle('active', D.degreesOn); render(); return; } S.degrees = !S.degrees; this.classList.toggle('active', S.degrees); render(); });
   el('btn-second').addEventListener('click', function(){ if(D.active){ D.secondOn = !D.secondOn; this.classList.toggle('active', D.secondOn); detHoverOff(); render(); return; } S.second = !S.second; this.classList.toggle('active', S.second); render(); });
   el('btn-undo').addEventListener('click', function(){ if(S.animating) return; S.fatalCell = null; if(Q.piece === 'queen'){ qUndo(); render(); return; } undoMove(); render(); });
@@ -2479,7 +2525,7 @@ function qModeApply(){
   el('btn-degrees').style.display = isCorr ? 'none' : '';
 }
 /* P28: переключатель «Острова и Мосты» / «Суша» */
-function qModeSet(mode){
+function qModeSet(mode){ /* P47A: слева «Суша» (аналог «Классики»), справа специфичный режим */
   Q.qMode = (mode === 'corridor') ? 'corridor' : 'euler';
   if(Q.qMode === 'corridor'){
     qCorrDefaults();
@@ -2790,6 +2836,7 @@ function qReplay(){
   if(Q.replaying) return;
   if(!q.hist.length){ setStatus('Маршрут пуст — повторять нечего.', ''); return; }
   Q.replaying = true;
+  el('btn-skip').style.display = '';
   var board = el('board');
   var seq = [q.start];
   for(var i=0;i<q.hist.length;i++){
@@ -2808,14 +2855,17 @@ function qReplay(){
   board.children[realK].classList.remove('q-queen');
   var vis = board.children[seq[0]];
   vis.classList.add('q-queen');
+  REPLAY = { kind:'queen', seq:seq, realK:realK, visK:seq[0], C:q.C };
   function step(i){
     if(!Q.replaying) return;
     if(i < seq.length){
       vis.classList.remove('q-queen');
       vis = board.children[seq[i]];
       vis.classList.add('q-queen');
+      if(REPLAY) REPLAY.visK = seq[i];
       setTimeout(function(){ step(i+1); }, REPLAY_MS);
     } else {
+      REPLAY = null; el('btn-skip').style.display = 'none';
       board.children[realK].classList.add('q-queen');
       Q.replaying = false;
       for(var j2=0;j2<seq.length;j2++){
@@ -3413,7 +3463,7 @@ function bpSyncUI() {
     el('mode-classic').classList.remove('active');
     el('mode-detective').classList.add('active');
     el('btn-undo').style.display = 'none'; el('btn-solve').style.display = 'none';
-    el('btn-degrees').style.display = 'none'; el('btn-second').style.display = 'none'; el('btn-replay').style.display = 'none';
+    el('btn-degrees').style.display = 'none'; el('btn-second').style.display = 'none'; el('btn-replay').style.display = 'none'; el('btn-skip').style.display = 'none';
     el('btn-lens').style.display = ''; el('btn-lens').classList.toggle('active', D.lensMode);
     el('btn-clear').style.display = ''; el('btn-clear').classList.remove('active');
     el('btn-dash').style.display = ''; el('btn-dash').classList.toggle('active', D.showDash);
