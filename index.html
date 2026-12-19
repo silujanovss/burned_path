@@ -77,7 +77,7 @@ footer { text-align:center; color:#7c82a0; margin-top:14px; font-size:13px; }
 </head>
 <body>
 <div class="wrap">
-  <h1>🔥 Выжженный путь · 16</h1>
+  <h1>🔥 Выжженный путь</h1>
   <div class="piece-panel" style="display:flex; gap:8px; justify-content:center; margin-bottom:10px;">
     <button class="ctl active" id="piece-knight">♞ Конь</button>
     <button class="ctl" id="piece-queen">♛ Ферзь</button>
@@ -2088,8 +2088,8 @@ function qBuild(name){
 }
 
 /* P19: генератор уровней ферзя — рамка 8×8, три уровня, все карты решаемы (эйлеров граф) */
-function qGenLevel(level){ /* P26: усложнённый генератор — рамка 16x16, растущая схема, фильтр сложности */
-  var R = 16, C = 16; /* P26 */
+function qGenLevel(level){ /* P26: усложнённый генератор — рамка 12x12, растущая схема, фильтр сложности */
+  var R = 12, C = 12; /* P26 */
   var spec = { /* P26: новые спеки уровней */
     easy:   { nMin:7,  nMax:9,  eMin:10, eMax:12, maxDeg:3, maxLen:3, diagP:0.10, longP:0.00, gate:0, probes:10 },
     medium: { nMin:11, nMax:14, eMin:16, eMax:21, maxDeg:4, maxLen:4, diagP:0.20, longP:0.08, gate:1, probes:20 },
