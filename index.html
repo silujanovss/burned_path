@@ -36,6 +36,11 @@ h1 { text-align:center; font-size: 26px; margin-bottom: 16px; }
 .cell.q-rb-hand{outline:3px solid #ff7b6b;outline-offset:-3px;} /* P57 */
 .cell.q-rb-tgt{outline:3px dashed #6ee7a0;outline-offset:-3px;} /* P57 */
 .cell.q-rb-sel{outline:3px solid #6ee7a0;outline-offset:-3px;box-shadow:inset 0 0 0 2px rgba(110,231,160,.55);} /* P57 */
+#hint-menu{display:none;gap:8px;align-items:center;} /* P58J: панель подсказки — в потоке рядом с rb-menu */
+.cell.q-hint-src{outline:3px solid #f0c674;outline-offset:-3px;box-shadow:inset 0 0 0 2px rgba(240,198,116,.5);} /* P58J */
+.cell.q-hint-dst{outline:3px dashed #f0c674;outline-offset:-3px;} /* P58J */
+#q-bridge-svg line.q-hint-src-line{stroke:#f0c674;stroke-width:5;} /* P58J */
+#q-bridge-svg line.q-hint-dst-line{stroke:#f0c674;stroke-width:4;stroke-dasharray:6,5;} /* P58J */
 .ctl { background:var(--panel); color:#cfd3e4; border:1px solid #3a4058; border-radius:8px; padding:9px 14px; cursor:pointer; font-size:14px; }
 .status { text-align:center; margin-top:12px; min-height:20px; font-size:14px; }
 .status.ok { color:#6ee7a0; }
@@ -152,10 +157,12 @@ footer { text-align:center; color:#7c82a0; margin-top:14px; font-size:13px; }
     <button class="ctl" id="btn-restart">⟲ Заново</button>
     <div id="restart-menu" style="display:none"><button class="ctl" id="restart-yes">Да, заново</button><button class="ctl" id="restart-no">Отмена</button></div> <!-- P47C -->
     <div id="rb-menu" style="display:none"><button class="ctl" id="rb-ok" disabled>Ок, перемещаю</button><button class="ctl" id="rb-cancel">Отмена</button></div> <!-- P57 -->
+    <div id="hint-menu" style="display:none"><button class="ctl" id="hint-next">Следующая</button><button class="ctl" id="hint-cont">Продолжать самостоятельно</button></div> <!-- P58J -->
     <button class="ctl" id="btn-impossible" style="display:none">⛔ Это невозможно</button>
     <button class="ctl" id="btn-degrees">🔢 Степени</button>
     <button class="ctl" id="btn-rb" style="display:none">🌉 Переместить мост</button> <!-- P57 -->
 <button class="ctl" id="btn-sab" style="display:none">Режим: без ограничений</button> <!-- P58G -->
+    <button class="ctl" id="btn-hint" style="display:none">💡 Подсказка</button> <!-- P58J -->
     <button class="ctl" id="btn-second">👁 Второй ход</button>
     <button class="ctl" id="btn-lens" style="display:none">♞ Линза</button>
     <button class="ctl" id="btn-clear" style="display:none">✕ Стереть гипотезы</button><div id="clear-menu" style="display:none"><button class="ctl" id="clear-full">Полностью</button><button class="ctl" id="clear-wrong">Ошибочные</button><button class="ctl" id="clear-cancel">Отмена</button></div>
@@ -1569,9 +1576,12 @@ function drawBridgeLines(q, board){
   svg.setAttribute('width', rect.width); svg.setAttribute('height', rect.height);
   svg.style.width = rect.width + 'px'; svg.style.height = rect.height + 'px';
   var pickOn = !!(q.rb && q.rb.on && !q.rb.hand && q.rb.selA === null && q.rb.selB === null); /* P57B: фаза выбора моста */
+  var hintMove = (q.rb && q.rb.on && q.hint) ? q.hint.mv : null; /* P58J */
+  var hintStage2 = !!(hintMove && q.hint.stage === 2); /* P58J */
   for(var i=0;i<q.edges.length;i++){
     var e = q.edges[i];
     var pickCls = (pickOn && !e.burned) ? 'q-rb-pick-line' : ''; /* P57B: живые мосты подсвечиваются линиями */
+    if(hintMove && i === hintMove.srcIdx && !e.burned) pickCls = 'q-hint-src-line'; /* P58J: янтарь перекрывает розовый у источника */
     var pa = center(q.nodes[e.a].k), pb = center(q.nodes[e.b].k);
     var off = e.dbl ? 4 : 0; /* P48B: параллельное смещение линий двойного моста */
     var dx = pb[0]-pa[0], dy = pb[1]-pa[1], len = Math.sqrt(dx*dx+dy*dy) || 1;
@@ -1589,6 +1599,19 @@ function drawBridgeLines(q, board){
       if(pickCls) line.setAttribute('class', pickCls); /* P57B: класс ставится setAttribute — className на SVG не работает */
       svg.appendChild(line);
     }
+  }
+  if(hintStage2){ /* P58J: пунктирная янтарная линия слота-цели */
+    var ha = center(q.nodes[hintMove.dstA].k), hb2 = center(q.nodes[hintMove.dstB].k);
+    var doff = hintMove.dstDbl ? 4 : 0;
+    var ddx = hb2[0]-ha[0], ddy = hb2[1]-ha[1], dlen = Math.sqrt(ddx*ddx+ddy*ddy) || 1;
+    var dox = -ddy/dlen*doff, doy = ddx/dlen*doff;
+    var hline = document.createElementNS('http://www.w3.org/2000/svg','line');
+    hline.setAttribute('x1', ha[0] + dox); hline.setAttribute('y1', ha[1] + doy);
+    hline.setAttribute('x2', hb2[0] - dox); hline.setAttribute('y2', hb2[1] - doy);
+    hline.setAttribute('stroke', '#f0c674');
+    hline.setAttribute('stroke-width', '4');
+    hline.setAttribute('class', 'q-hint-dst-line');
+    svg.appendChild(hline);
   }
   if(!board.style.position) board.style.position = 'relative';
   board.appendChild(svg);
@@ -1640,6 +1663,9 @@ function initUI(){
     el('piece-queen').addEventListener('click', function(){ qSetPiece('queen'); });
     el('btn-rb').addEventListener('click', qRBToggle);
     el('btn-sab').addEventListener('click', qSabModeToggle); /* P58G */
+  var bhUI = el('btn-hint'); if(bhUI) bhUI.addEventListener('click', qHintStart); /* P58J */
+  var hnUI = el('hint-next'); if(hnUI) hnUI.addEventListener('click', qHintNext); /* P58J */
+  var hcUI = el('hint-cont'); if(hcUI) hcUI.addEventListener('click', qHintContinue); /* P58J */
     el('rb-ok').addEventListener('click', qRBOk); /* P57 */
     el('rb-cancel').addEventListener('click', qRBCancel); /* P57 */
     Array.prototype.forEach.call(document.querySelectorAll('.q-level'), function(b){
@@ -1800,6 +1826,137 @@ function qRepairFeasible(nodes, edges, grid, R, C, startK){
   return false;
 }
 
+/* ===== P58J: подсказка перестроения — показать ход-починку за одно перемещение ===== */
+function qHintSolvable(nodes, edges, grid, R, C, startK){
+  var N = nodes.length, i;
+  if(N < 2 || !edges.length) return false;
+  var startIdx = -1;
+  for(i = 0; i < N; i++) if(nodes[i].k === startK) startIdx = i;
+  if(startIdx < 0) return false;
+  var live = [];
+  for(i = 0; i < edges.length; i++) if(!edges[i].burned) live.push(edges[i]);
+  if(!live.length) return false;
+  var seen = {}, st = [0], cnt = 0;
+  seen[0] = 1;
+  while(st.length){
+    var v0 = st.pop(); cnt++;
+    for(var t = 0; t < live.length; t++){
+      var w = (live[t].a === v0) ? live[t].b : ((live[t].b === v0) ? live[t].a : -1);
+      if(w >= 0 && !seen[w]){ seen[w] = 1; st.push(w); }
+    }
+  }
+  if(cnt !== N) return false;
+  var deg = new Array(N);
+  for(i = 0; i < N; i++) deg[i] = 0;
+  for(i = 0; i < live.length; i++){ var u2 = (live[i].dbl ? 2 : 1); deg[live[i].a] += u2; deg[live[i].b] += u2; }
+  var od = [];
+  for(i = 0; i < N; i++) if(deg[i] % 2 === 1) od.push(i);
+  if(od.length === 0) return true;
+  if(od.length === 2) return (od[0] === startIdx || od[1] === startIdx);
+  return false;
+}
+function qHintFindRaw(nodes, edges, grid, R, C, startK){
+  var N = nodes.length, i, j, u;
+  if(N < 2 || !edges.length) return null;
+  var liveIdx = [];
+  for(i = 0; i < edges.length; i++) if(!edges[i].burned) liveIdx.push(i);
+  if(!liveIdx.length) return null;
+  for(var li = 0; li < liveIdx.length; li++){
+    var ei = liveIdx[li], E = edges[ei];
+    var eds1 = edges.slice();
+    if(E.dbl){ eds1[ei] = { a:E.a, b:E.b, cells:E.cells.slice(), dbl:false }; }
+    else { eds1.splice(ei, 1); }
+    var occ = {};
+    for(i = 0; i < eds1.length; i++){ if(eds1[i].burned) continue; var cs = eds1[i].cells; for(j = 0; j < cs.length; j++) occ[cs[j]] = true; }
+    var L = E.cells.length + 1; /* длина слота — как в qRepairFeasible */
+    for(var a = 0; a < N; a++) for(var b = a + 1; b < N; b++){
+      var dr = nodes[b].r - nodes[a].r, dc = nodes[b].c - nodes[a].c;
+      var adr = Math.abs(dr), adc = Math.abs(dc);
+      if(Math.max(adr, adc) !== L) continue;
+      if(!((adc > 0 && adr === 0) || (adc === 0 && adr > 0) || (adr > 0 && adr === adc))) continue;
+      var sgnr = (dr > 0) - (dr < 0), sgnc = (dc > 0) - (dc < 0);
+      var pcs = [], okPath = true;
+      for(var s = 1; s < L; s++){
+        var pr = nodes[a].r + sgnr * s, pc2 = nodes[a].c + sgnc * s;
+        if(pr < 0 || pr >= R || pc2 < 0 || pc2 >= C){ okPath = false; break; }
+        pcs.push(pr * C + pc2);
+      }
+      if(!okPath) continue;
+      var slotEdge = -1;
+      for(u = 0; u < eds1.length; u++){
+        var Pq = eds1[u];
+        if((Pq.a === a && Pq.b === b) || (Pq.a === b && Pq.b === a)) slotEdge = u;
+      }
+      var eds2;
+      if(slotEdge >= 0){
+        if(eds1[slotEdge].dbl) continue;
+        var mergeOK = true;
+        for(var pi = 0; pi < pcs.length; pi++) if(eds1[slotEdge].cells.indexOf(pcs[pi]) < 0){ mergeOK = false; break; }
+        if(mergeOK) for(u = 0; u < eds1.length; u++){
+          if(u === slotEdge) continue;
+          var oc = eds1[u].cells;
+          for(var oj = 0; oj < oc.length && mergeOK; oj++) for(var oj2 = 0; oj2 < pcs.length; oj2++) if(oc[oj] === pcs[oj2]){ mergeOK = false; break; }
+        }
+        if(!mergeOK) continue;
+        eds2 = eds1.slice();
+        eds2[slotEdge] = { a:eds1[slotEdge].a, b:eds1[slotEdge].b, cells:eds1[slotEdge].cells.slice(), dbl:true };
+      } else {
+        var freePath = true;
+        for(var pi2 = 0; pi2 < pcs.length; pi2++){
+          var g6 = grid[pcs[pi2]];
+          if(g6 === 0) continue;
+          if(g6 === 1 && !occ[pcs[pi2]]) continue;
+          freePath = false; break;
+        }
+        if(!freePath) continue;
+        eds2 = eds1.slice();
+        eds2.push({ a:a, b:b, cells:pcs, dbl:false });
+      }
+      if(qHintSolvable(nodes, eds2, grid, R, C, startK)){
+        return { srcIdx:ei, wasDbl:!!E.dbl, srcA:E.a, srcB:E.b, srcCells:E.cells.slice(), dstA:a, dstB:b, dstDbl:(slotEdge >= 0), dstCells:pcs.slice() };
+      }
+    }
+  }
+  return null;
+}
+function qHintFind(q){ return (q && q.mode === 'euler') ? qHintFindRaw(q.nodes, q.edges, q.grid, q.R, q.C, q.start) : null; }
+function qHintReset(q){ if(q && q.hint) q.hint = null; } /* P58J */
+function qHintStart(){ /* P58J: этап 1 — подсветка моста-источника */
+  var q = Q.q;
+  if(!q || !q.rb || !q.rb.on){ setStatus('Подсказка доступна в режиме перестроения мостов.', 'warn'); return; }
+  if(q.rb.hand || q.rb.selA !== null || q.rb.selB !== null){ setStatus('Подсказка доступна, когда рука пуста.', 'warn'); return; }
+  if(qHintSolvable(q.nodes, q.edges, q.grid, q.R, q.C, q.start)){ setStatus('Карта уже решаема — подсказка не нужна.', 'warn'); return; } /* P58J */
+  var mv = qHintFind(q);
+  if(!mv){ setStatus('За один ход эту карту не починить — перестраивайте сами.', 'warn'); return; }
+  q.hint = { stage:1, mv:mv };
+  render();
+  setStatus('Можно обеспечить прохождение, переместив этот мост.', 'info');
+}
+function qHintNext(){ /* P58J: этап 2 — подсветка слота-цели, панель гасится */
+  var q = Q.q;
+  if(!q || !q.hint || q.hint.stage !== 1) return;
+  q.hint.stage = 2;
+  render();
+  setStatus('Переставьте мост сюда — карта станет решаемой.', 'info');
+}
+function qHintContinue(){ /* P58J: «Продолжать самостоятельно» — гасим подсветку, фаза живёт */
+  var q = Q.q;
+  if(!q || !q.hint) return;
+  q.hint = null;
+  render();
+}
+function qHintRenderData(q){ /* P58J: подсветка клеток для рендера */
+  var mv = (q && q.hint) ? q.hint.mv : null;
+  if(!mv) return null;
+  var d = { src:{}, dst:{} }, i;
+  for(i = 0; i < mv.srcCells.length; i++) d.src[mv.srcCells[i]] = 1;
+  d.src[q.nodes[mv.srcA].k] = 1; d.src[q.nodes[mv.srcB].k] = 1;
+  if(q.hint.stage === 2){
+    for(i = 0; i < mv.dstCells.length; i++) d.dst[mv.dstCells[i]] = 1;
+    d.dst[q.nodes[mv.dstA].k] = 1; d.dst[q.nodes[mv.dstB].k] = 1;
+  }
+  return d;
+}
 function qEulerTrailFrom(nodes, edges, startIdx){ /* P53C: мультиграф — двойной мост даёт две полосы */
   var laneA = [], laneB = [];
   edges.forEach(function(e){ laneA.push(e.a); laneB.push(e.b); if(e.dbl){ laneA.push(e.a); laneB.push(e.b); } });
@@ -2376,6 +2533,7 @@ function qrbEnsure(q){
   if(q && q.mode === 'euler'){
     if(!q.rb || typeof q.rb !== 'object' || Array.isArray(q.rb)) q.rb = { on:false, stack:[], hand:null, selA:null, selB:null } /* P56A */;
     if(!Array.isArray(q.rb.stack)) q.rb.stack = [];
+    q.hint = null; /* P58J */
     if(q.rb.hand !== null && (typeof q.rb.hand !== 'object' || Array.isArray(q.rb.hand))) q.rb.hand = null;
     if(q.rb.selA !== null && !isFinite(q.rb.selA)) q.rb.selA = null;
     if(q.rb.selB !== null && !isFinite(q.rb.selB)) q.rb.selB = null; /* P56A */
@@ -2485,6 +2643,7 @@ function qrbPickup(q,ei){ /* взять мост в руку: dbl теряет �
   if(wasDbl){ delete e.dbl; delete e.passes; } /* P55A: ключ dbl снимается целиком */
   else { q.edges.splice(ei,1); qrbSetCells(q,e.cells,0); }
   q.rb.hand={ a:e.a, b:e.b, cells:e.cells.slice(), srcDbl:wasDbl, srcIdx:ei };
+  q.hint = null; /* P58J: любое изменение поля гасит подсказку */
   return true; /* P55A */
 }
 function qrbHandBack(q){ /* вернуть мост из руки на место взятия */
@@ -2509,6 +2668,7 @@ function qrbPlace(q,c,d){ /* положить мост: 0 единиц — но�
   else { var ncs=qrbPathCells(q,c,d); qrbSetCells(q,ncs,1); q.edges.push({ a:c, b:d, cells:ncs, burned:false }); }
   q.rb.stack.push(rec);
   q.rb.hand=null; q.rb.selA=null; q.rb.selB=null; /* P56A */
+  q.hint = null; /* P58J */
   return true; /* P55A */
 }
 function qrbUndoPerm(q){ /* откат последней совершённой перестановки (LIFO) */
@@ -2549,7 +2709,7 @@ function qrbCancel(q){ /* ступенчатая отмена: selB -> selA -> �
   if(q.rb.stack.length){ return qrbUndoPerm(q) ? 'stack' : 'err'; }
   return 'idle'; /* P55A */
 }
-function qrbReset(q){ if(q && q.mode==='euler') q.rb = { on:false, stack:[], hand:null, selA:null, selB:null } /* P56A */; } /* P55A */
+function qrbReset(q){ if(q && q.mode==='euler'){ q.rb = { on:false, stack:[], hand:null, selA:null, selB:null } /* P56A */; q.hint = null; /* P58J */ } } /* P55A */
 
 /* ===== P56A: UI фазы перестроения мостов (кнопка «Переместить мост») ===== */
 function qrbEdgeAtCell(q, k){
@@ -2646,6 +2806,7 @@ function qRBOk(){ /* P57: постановка моста по «Ок» */
   if(Q.sabMode === 'single' && !q.rbSpent){
     q.rbSpent = true; spentThis = true;
     q.rb.on = false; q.rb.hand = null; q.rb.selA = null; q.rb.selB = null;
+    q.hint = null; /* P58J */
     var rbmG = el('rb-menu'); if(rbmG) rbmG.style.display = 'none';
     qRBSyncBtn();
     render(); /* P58I: перерисовка после закрытия фазы — подсветка снята немедленно */
@@ -2656,6 +2817,7 @@ function qRBCancel(){ /* P57: ступенчатая отмена воронки
   var q = Q.q; if(!q || !q.rb || !q.rb.on) return;
   var r = qrbCancel(q);
   if(r === 'off' || r === 'err') return;
+  qHintReset(q); /* P58J */
   render();
   if(r === 'stack') setStatus('Последняя перестановка отменена.', 'info');
   else if(r === 'hand') setStatus('Мост возвращён на место.', 'info');
@@ -2819,6 +2981,7 @@ function qLevelBuild(level){
   q.unsolvable = false; q.start = g.start; q.pos = g.start; /* P58C: заготовка всегда решаема, нерешаемость делает порча */
   q.hist = []; q.over = false; S.fatalCell = null; /* P43E */
   q.rb = { on:false, stack:[], hand:null, selA:null, selB:null } /* P56A */; /* P55A */
+  q.hint = null; /* P58J: новая карта — подсказки нет */
   q.rbSpent = false; /* P58G: новая карта — свежее право перестроения */
   /* P58C: конструктивная порча — с вероятностью SAB_RATE один анти-ход ломает карту */
   if(Math.random() < SAB_RATE && qSabotage(q)) q.unsolvable = true;
@@ -2980,6 +3143,7 @@ function qModeSet(mode){ /* P47A: слева «Суша» (аналог «Кла
 function qSetPiece(p){
   if(D.active) detSetMode(false);
   Q.piece = p; qEnsure(); S.fatalCell = null; /* P43E */
+  if(Q.q) Q.q.hint = null; /* P58J */
   el('piece-knight').classList.toggle('active', p === 'knight');
   el('piece-queen').classList.toggle('active', p === 'queen');
   var isQ = p === 'queen';
@@ -3010,6 +3174,8 @@ function qRBSyncBtn(){
   var isQ = Q.piece === 'queen', corr = Q.qMode === 'corridor';
   var vis = isQ && !corr && (Q.sabMode !== 'single' || !(Q.q && Q.q.rbSpent));
   el('btn-rb').style.display = vis ? '' : 'none';
+  var bh = el('btn-hint'); /* P58J: подсказка — только при активной фазе перестроения с пустой рукой */
+  if(bh) bh.style.display = (isQ && !corr && Q.q && Q.q.rb && Q.q.rb.on && !Q.q.rb.hand && Q.q.rb.selA === null && Q.q.rb.selB === null) ? '' : 'none';
   var sb = el('btn-sab');
   if(sb){ sb.style.display = isQ ? '' : 'none'; sb.textContent = (Q.sabMode === 'single') ? 'Режим: одно перестроение' : 'Режим: без ограничений'; }
 }
@@ -3023,12 +3189,12 @@ function qRBToggle(){ /* P56A: кнопка «Переместить мост» 
   if(q.rb.on){
     if(q.rb.hand) qrbHandBack(q);
     q.rb.selA = null; q.rb.selB = null;
-    q.rb.on = false;
+    q.rb.on = false; q.hint = null; /* P58J */
     render(); setStatus('Фаза перестроения выключена.', 'info');
     return;
   }
   q.rb.selA = null; q.rb.selB = null;
-  q.rb.on = true;
+  q.rb.on = true; q.hint = null; /* P58J */
   render(); setStatus('Фаза перестроения: кликните по мосту, затем по двум островкам.', 'info');
 }
 
@@ -3532,9 +3698,10 @@ function qRender(){
   var q = Q.q;
   var board = el('board');
   board.innerHTML = '';
-  if(!q || (!q.grid && !q.burnedCells)){ board.style.display = 'none'; el('progress').textContent = ''; el('footer').textContent = ''; return; } /* P23 */
+  if(!q || (!q.grid && !q.burnedCells)){ board.style.display = 'none'; el('progress').textContent = ''; el('footer').textContent = ''; qRBSyncBtn(); /* P58K: видимость кнопки подсказки пересчитывается на каждом рендере */ return; } /* P23 */
   board.style.gridTemplateColumns = 'repeat(' + q.C + ', 1fr)';
   var rbData = (q.rb && q.rb.on) ? qrbRenderData(q) : null; /* P56A */
+  var hintData = (q.rb && q.rb.on && q.hint) ? qHintRenderData(q) : null; /* P58J */
   var avail = {};
   if(!q.over){
     if(q.mode === 'euler'){
@@ -3600,6 +3767,10 @@ function qRender(){
       if(rbData.tgt[k]) d.classList.add('q-rb-tgt');
       if(k === rbData.selA || k === rbData.selB) d.classList.add('q-rb-sel');
     }
+    if(hintData){ /* P58J: янтарная подсветка подсказки */
+      if(hintData.src[k]) d.classList.add('q-hint-src');
+      if(hintData.dst[k]) d.classList.add('q-hint-dst');
+    }
     if(avail[k]) d.classList.add('avail');
     d.addEventListener('click', onCell);
     board.appendChild(d);
@@ -3620,6 +3791,9 @@ function qRender(){
     st.textContent = '🏆 Готово!'; st.className = 'status ok';
   }
   qrbMenuUpdate(q); /* P57: синхронизация всплывашки с состоянием фазы */
+  var hm = el('hint-menu'); /* P58J: панель подсказки — только на этапе 1 */
+  if(hm) hm.style.display = (q.rb && q.rb.on && q.hint && q.hint.stage === 1) ? 'flex' : 'none';
+  qRBSyncBtn(); /* P58K: кнопка «Подсказка» следует за фактом активной фазы, независимо от режима перестроения */
 }
 
 if(typeof document !== 'undefined' && typeof window !== 'undefined'){
@@ -4040,7 +4214,7 @@ function p45Detect(){
 }
 p45Detect();
 
-if(typeof globalThis !== 'undefined'){ globalThis.__API = { solve:solve, fatalMoveIndex:fatalMoveIndex, validatePath:validatePath, classifyMoves:classifyMoves, decideSky:decideSky, W:W, S:S, clampParams:clampParams, buildBoard:buildBoard, buildPreset:buildPreset, canMoveTo:canMoveTo, moveTo:moveTo, undoMove:undoMove, checkPosition:checkPosition, toSolvable:toSolvable, liveCount:liveCount, selectSize:selectSize, doCheck:doCheck, doToSolvable:doToSolvable, doRestart:doRestart, render:render, initUI:initUI, onwardMoves:onwardMoves, onwardDegree:onwardDegree, infoMask:infoMask, p45Detect:p45Detect, D:D, detBuild:detBuild, detNextSlot:detNextSlot, detCheckVerdict:detCheckVerdict, detSetMode:detSetMode, detCellClick:detCellClick, generateCase:generateCase, Q:Q, qSetPiece:qSetPiece, qBuild:qBuild, qCellClick:qCellClick, qUndo:qUndo, qRBToggle:qRBToggle, qSabModeToggle:qSabModeToggle, qRBSyncBtn:qRBSyncBtn, qRBOk:qRBOk, qDoCheck:qDoCheck /* P58G */, qrbEnsure:qrbEnsure, qrbReady:qrbReady, qrbUnits:qrbUnits, qrbCanPlace:qrbCanPlace, qrbPickup:qrbPickup, qrbPlace:qrbPlace, qrbCancel:qrbCancel, qrbHandBack:qrbHandBack, qrbUndoPerm:qrbUndoPerm, qrbReset:qrbReset, snapKnight:snapKnight, snapQueen:snapQueen, restoreKnight:restoreKnight, restoreQueen:restoreQueen, SNAP:SNAP }; }
+if(typeof globalThis !== 'undefined'){ globalThis.__API = { solve:solve, fatalMoveIndex:fatalMoveIndex, validatePath:validatePath, classifyMoves:classifyMoves, decideSky:decideSky, W:W, S:S, clampParams:clampParams, buildBoard:buildBoard, buildPreset:buildPreset, canMoveTo:canMoveTo, moveTo:moveTo, undoMove:undoMove, checkPosition:checkPosition, toSolvable:toSolvable, liveCount:liveCount, selectSize:selectSize, doCheck:doCheck, doToSolvable:doToSolvable, doRestart:doRestart, render:render, initUI:initUI, onwardMoves:onwardMoves, onwardDegree:onwardDegree, infoMask:infoMask, p45Detect:p45Detect, D:D, detBuild:detBuild, detNextSlot:detNextSlot, detCheckVerdict:detCheckVerdict, detSetMode:detSetMode, detCellClick:detCellClick, generateCase:generateCase, Q:Q, qSetPiece:qSetPiece, qBuild:qBuild, qCellClick:qCellClick, qUndo:qUndo, qRBToggle:qRBToggle, qSabModeToggle:qSabModeToggle, qRBSyncBtn:qRBSyncBtn, qRBOk:qRBOk, qDoCheck:qDoCheck /* P58G */, qrbEnsure:qrbEnsure, qrbReady:qrbReady, qrbUnits:qrbUnits, qrbCanPlace:qrbCanPlace, qrbPickup:qrbPickup, qrbPlace:qrbPlace, qrbCancel:qrbCancel, qrbHandBack:qrbHandBack, qrbUndoPerm:qrbUndoPerm, qrbReset:qrbReset, snapKnight:snapKnight, snapQueen:snapQueen, restoreKnight:restoreKnight, restoreQueen:restoreQueen, qHintStart:qHintStart, qHintNext:qHintNext, qHintContinue:qHintContinue, qHintReset:qHintReset, qHintSolvable:qHintSolvable, qHintFind:qHintFind, SNAP:SNAP }; }
 </script>
 </body>
 </html>
