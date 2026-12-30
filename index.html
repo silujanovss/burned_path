@@ -166,7 +166,7 @@ footer { text-align:center; color:#7c82a0; margin-top:14px; font-size:13px; }
     <div id="restart-menu" style="display:none"><button class="ctl" id="restart-yes">Да, заново</button><button class="ctl" id="restart-no">Отмена</button></div> <!-- P47C -->
     <div id="rb-menu" style="display:none"><button class="ctl" id="rb-ok" disabled>Ок, перемещаю</button><button class="ctl" id="rb-cancel">Отмена</button></div> <!-- P57 -->
     <div id="hint-menu" style="display:none"><button class="ctl" id="hint-next">Следующая</button><button class="ctl" id="hint-cont">Продолжать самостоятельно</button></div> <!-- P58J -->
-    <div id="det-hint-panel" style="display:none"><div id="det-hint-text"></div><div style="display:flex;gap:8px;"><button class="ctl" id="det-hint-next">Следующая</button><button class="ctl" id="det-hint-cont">Продолжать самостоятельно</button></div></div> <!-- P61-5 -->
+    <div id="det-hint-panel" style="display:none"><div id="det-hint-text"></div><div style="display:flex;gap:8px;"><button class="ctl" id="det-hint-prev">Предыдущая</button><button class="ctl" id="det-hint-next">Следующая</button><button class="ctl" id="det-hint-cont">Продолжать самостоятельно</button></div></div> <!-- P61-5 -->
     <button class="ctl" id="btn-impossible" style="display:none">⛔ Это невозможно</button>
     <button class="ctl" id="btn-degrees">🔢 Степени</button>
     <button class="ctl" id="btn-rb" style="display:none">🌉 Переместить мост</button> <!-- P57 -->
@@ -807,7 +807,7 @@ var REFUTE_BUDGET = 15; /* P60D-1: бюджет опровержения R6 — 
   }
 
   /* P60A-3: среда дедукции — кэш соседей, позиции чисел, база чётности */
-  function mkEnv(R, C, live, known, bans){
+  function mkEnv(R, C, live, known, bans, pairs){ /* P62-2 */
     var N = R * C, k;
     var nbrCache = new Array(N), adjSet = new Array(N);
     for(k = 0; k < N; k++){
@@ -831,6 +831,12 @@ var REFUTE_BUDGET = 15; /* P60D-1: бюджет опровержения R6 — 
     var numPos = new Int16Array(N + 1), v;
     for(v = 0; v <= N; v++) numPos[v] = -1;
     for(k = 0; k < N; k++) if(known[k] > 0) numPos[known[k]] = k;
+    var pairs2 = pairs || [], pairOf = new Int16Array(N + 1), pk; /* P62-2 */
+    for(v = 0; v <= N; v++) pairOf[v] = -1;
+    for(pk = 0; pk < pairs2.length; pk++){ pairOf[pairs2[pk].A] = pk; pairOf[pairs2[pk].B] = pk; }
+    var pairCell = new Int16Array(N), pk2; /* P62-11: клетка -> индекс пары */
+    for(pk2 = 0; pk2 < N; pk2++) pairCell[pk2] = -1;
+    for(pk2 = 0; pk2 < pairs2.length; pk2++){ pairCell[pairs2[pk2].P1] = pk2; pairCell[pairs2[pk2].P2] = pk2; }
     /* P60C-3: R3-кэш — клетки, все соседи-кони которых известны, и номера этих соседей */
     var r3All = new Uint8Array(N), nbrNums = new Array(N), k2, i2, wv, allKnown, nums;
     for(k = 0; k < N; k++){
@@ -843,8 +849,8 @@ var REFUTE_BUDGET = 15; /* P60D-1: бюджет опровержения R6 — 
       }
       if(allKnown){ r3All[k] = 1; nbrNums[k] = nums; }
     }
-    return { R: R, C: C, N: N, live: live, known: known, bans: bans || {},
-             nbrCache: nbrCache, adjSet: adjSet, numPos: numPos, r3All: r3All, nbrNums: nbrNums, base: parityBase(known, C) };
+    return { R: R, C: C, N: N, live: live, known: known, bans: bans || {}, pairs: pairs2, pairOf: pairOf, /* P62-2 */
+             nbrCache: nbrCache, adjSet: adjSet, numPos: numPos, r3All: r3All, nbrNums: nbrNums, pairCell: pairCell, base: parityBase(known, C) }; /* P62-11 */
   }
 
   /* P60A-4: правомерные кандидаты клетки — R4 чётность + примыкание к известным точкам */
@@ -853,6 +859,10 @@ var REFUTE_BUDGET = 15; /* P60D-1: бюджет опровержения R6 — 
     var out = [], n, i, nb = env.nbrCache[k], c0 = colorOf(k, env.C);
     for(n = 1; n <= env.N; n++){
       if(env.bans[k] && env.bans[k][n]) continue;
+      if(env.pairCell[k] >= 0){ /* P62-11: резервация — клетки пары доступны только числам пары */
+        var prCell = env.pairs[env.pairCell[k]];
+        if(n !== prCell.A && n !== prCell.B) continue;
+      }
       if(c0 !== ((env.base + n) & 1)) continue; /* P60A: R4 — чётность */
       if(env.numPos[n] >= 0) continue; /* P60C-1: номер уже стоит на доске */
       /* P60B-1: соседние по доске клетки не обязаны быть соседями маршрута — проверка убрана */
@@ -865,6 +875,34 @@ var REFUTE_BUDGET = 15; /* P60D-1: бюджет опровержения R6 — 
           if(env.nbrNums[k][zi] === n + 1) ok2 = true; /* P60E-1 */
         }
         if(!ok1 || !ok2) continue; /* P60E-1: для 1 и 36 пара недостижима — элиминация */
+      }
+      /* P62-2: R8 — зажатая пара. Соседнее число n±1 заперто в паре клеток {P1,P2}:
+         k обязано быть конём от той клетки пары, где встанет n±1. */
+      if(env.pairs.length){
+        var pA8 = (n > 1) ? env.pairOf[n - 1] : -1, pB8 = (n < env.N) ? env.pairOf[n + 1] : -1;
+        if(pA8 >= 0 && env.numPos[n - 1] >= 0) pA8 = -1;
+        if(pB8 >= 0 && env.numPos[n + 1] >= 0) pB8 = -1;
+        if(pA8 >= 0 || pB8 >= 0){
+          var ok8 = true, pr8, cc8, c8;
+          if(pA8 >= 0 && pB8 >= 0 && pA8 === pB8){ /* P62-2b: n-1 и n+1 — одна пара {P1,P2}; k обязана примыкать к ОБЕИМ */
+            pr8 = env.pairs[pA8];
+            ok8 = !!(env.adjSet[pr8.P1][k] && env.adjSet[pr8.P2][k]);
+          } else {
+            var cs8 = [];
+            if(pA8 >= 0) cs8.push({ idx: pA8, mem: n - 1 });
+            if(pB8 >= 0) cs8.push({ idx: pB8, mem: n + 1 });
+            for(cc8 = 0; cc8 < cs8.length; cc8++){
+              c8 = cs8[cc8]; pr8 = env.pairs[c8.idx];
+              var other8 = (pr8.A === c8.mem) ? pr8.B : pr8.A;
+              var cOther8 = env.numPos[other8];
+              var okP8;
+              if(cOther8 >= 0) okP8 = (cOther8 === pr8.P1) ? env.adjSet[pr8.P2][k] : env.adjSet[pr8.P1][k]; /* P62-2b: второй член встанет в другую клетку пары */
+              else okP8 = env.adjSet[pr8.P1][k] || env.adjSet[pr8.P2][k];
+              if(!okP8){ ok8 = false; break; }
+            }
+          }
+          if(!ok8) continue; /* P62-2: R8 */
+        }
       }
       out.push(n);
     }
@@ -964,7 +1002,20 @@ var REFUTE_BUDGET = 15; /* P60D-1: бюджет опровержения R6 — 
     if(env.r3All && env.r3All[k]){ /* P60C-3: зеркало R3 в причинах */
       var p1 = false, p2 = false, zi, nums = env.nbrNums[k] || [];
       for(zi = 0; zi < nums.length; zi++){ if(nums[zi] === n - 1) p1 = true; if(nums[zi] === n + 1) p2 = true; } /* P60E-2 */
-      if(!(p1 && p2)) return 'Все соседние клетки уже заняты известными числами: между ' + (n - 1) + ' и ' + (n + 1) + ' здесь места нет.'; /* P60E-2 */
+      if(!(p1 && p2)){ /* P62-31e: формулировка через известного соседа маршрута, не через «между 0 и 2» */
+        var bad31e = [], pk31e, m31e, bi31e, msg31e = '';
+        if(n > 1 && env.numPos[n - 1] >= 0 && !env.adjSet[env.numPos[n - 1]][k]) bad31e.push(n - 1);
+        if(n < env.N && env.numPos[n + 1] >= 0 && !env.adjSet[env.numPos[n + 1]][k]) bad31e.push(n + 1);
+        if(bad31e.length){
+          for(bi31e = 0; bi31e < bad31e.length; bi31e++){
+            m31e = bad31e[bi31e]; pk31e = env.numPos[m31e];
+            if(bi31e) msg31e += ' Также ';
+            msg31e += 'Число ' + n + ' обязано стоять конём от числа ' + m31e + ' в клетке (' + (Math.floor(pk31e / env.C) + 1) + ',' + (pk31e % env.C + 1) + '), но клетка (' + (Math.floor(k / env.C) + 1) + ',' + (k % env.C + 1) + ') конной соседкой клетки (' + (Math.floor(pk31e / env.C) + 1) + ',' + (pk31e % env.C + 1) + ') не является.';
+          }
+          return msg31e; /* P62-31e */
+        }
+        return 'Все соседние клетки уже заняты известными числами: между ' + (n - 1) + ' и ' + (n + 1) + ' здесь места нет.'; /* P60E-2: фолбэк, когда сосед ещё не размещён */
+      } /* P62-31e */
     }
     if(n > 1 && env.numPos[n - 1] >= 0 && !env.adjSet[env.numPos[n - 1]][k]) return 'Число ' + (n - 1) + ' уже стоит в другой части маршрута: конь не может прийти сюда.';
     if(n < env.N && env.numPos[n + 1] >= 0 && !env.adjSet[env.numPos[n + 1]][k]) return 'Число ' + (n + 1) + ' уже стоит в другой части маршрута: конь не может прийти сюда.';
@@ -1002,6 +1053,19 @@ var REFUTE_BUDGET = 15; /* P60D-1: бюджет опровержения R6 — 
       }
     }
     /* P60E-6: R5 не входит в прототип (спец. п. 13) */
+    /* P62-3: ходы, включённые парами, — среда-близнец без R8 классифицирует */
+    if(env.pairs.length){
+      var twin = mkEnv(env.R, env.C, env.live, env.known, env.bans, []);
+      var tsteps = enumerateSteps(twin), tset = {}, i8;
+      for(i8 = 0; i8 < tsteps.length; i8++) tset[tsteps[i8].k + ':' + tsteps[i8].n] = 1;
+      for(i8 = 0; i8 < steps.length; i8++){
+        var s8 = steps[i8];
+        if(tset[s8.k + ':' + s8.n]) continue;
+        s8.kind = s8.type;
+        s8.type = 'R8';
+        s8.drvPair = drvPair(env, s8.k, s8.n); /* P62-3 */
+      }
+    }
     return steps;
   }
 
@@ -1032,6 +1096,16 @@ var REFUTE_BUDGET = 15; /* P60D-1: бюджет опровержения R6 — 
     if(st.type === 'R3a') return 'У отмеченной клетки все соседние клетки уже заняты известными числами: снаружи пути сюда не пройти.'; /* P60E-8 */
     if(st.type === 'R6a') return 'У этой клетки остаются только кандидаты ' + st.cands.join(', ') + '. Проверим их от противного: допустим, здесь ' + st.n + '.'; /* P60E-7 */
     if(st.type === 'R6c') return 'Допущение, что здесь ' + st.n + ', ведёт к противоречию: ' + st.why + '. Значит, числа ' + st.n + ' здесь нет.'; /* P60E-7 */
+    if(st.type === 'R8'){ /* P62-3: зажатая пара */
+      if(st.pair){
+        var prT = st.pair;
+        var s8t = 'Числа ' + prT.A + ' и ' + prT.B + ' могут встать только в две отмеченные клетки.';
+        if(st.kind === 'R1') return s8t + ' Число ' + st.n + ' обязано стоять конём от одного из них — и только отмеченная клетка подходит.';
+        if(st.kind === 'R3') return s8t + ' Число ' + st.n + ' обязано стоять конём от одного из них, а все соседние клетки заняты известными числами: остаётся отмеченная.';
+        return s8t + ' Число ' + st.n + ' обязано стоять конём от одного из них — в отмеченной клетке может стоять только оно.';
+      }
+      return 'Числа заперты в паре отмеченных клеток: число ' + st.n + ' обязано стоять конём от одного из них.';
+    }
     if(st.type === 'V') return 'Следовательно, в этой клетке ставим ' + st.n + '.';
     return '';
   }
@@ -1047,7 +1121,7 @@ var REFUTE_BUDGET = 15; /* P60D-1: бюджет опровержения R6 — 
       var st = steps[0];
       var known2 = env.known.slice(), bans2 = cloneBans(env.bans);
       if(!applyStep(st, known2, bans2)) return { stages: stages, contradiction: { cell: st.k, why: 'contrAdj' }, depth: d, env: env };
-      env = mkEnv(env.R, env.C, env.live, known2, bans2);
+      env = mkEnv(env.R, env.C, env.live, known2, bans2, env.pairs); /* P62-3 */
       stages.push(st);
       d++;
     }
@@ -1063,13 +1137,137 @@ var REFUTE_BUDGET = 15; /* P60D-1: бюджет опровержения R6 — 
       var run = propagate(mkEnv(R, C, live, known2, {}), Math.max(1, REFUTE_BUDGET)); /* P60D-1 */
       var chain = run.stages; /* P60E-7: R6a — один на клетку */
       if(run.contradiction){
-        chain.push({ type: 'R6c', n: cands[i], k: k, why: contrWhyText(run.contradiction), hl: [run.contradiction.cell >= 0 ? run.contradiction.cell : k] });
-        refuted.push({ n: cands[i], chain: chain });
+        chain.push({ type: 'R6c', n: cands[i], k: k, why: contrWhyText(run.contradiction), whyKind: run.contradiction.why, whyNum: run.contradiction.num, hl: [run.contradiction.cell >= 0 ? run.contradiction.cell : k] }); /* P62-23 */
+        refuted.push({ n: cands[i], chain: chain, cands: cands.slice() }); /* P62-23 */
       } else {
         alive.push({ n: cands[i], chain: chain });
       }
     }
     return { refuted: refuted, alive: alive };
+  }
+
+  /* P62-1: R7 — детектор зажатых пар. Число опровергается во всех пустых клетках,
+     кроме ровно двух → оба числа заперты в этих двух клетках. */
+  function detectPairs(R, C, live, known, bans){
+    var base = mkEnv(R, C, live, known, bans || {});
+    var N = R * C, n, k, surv = {}, prs = [], i, j;
+    for(n = 1; n <= N; n++){
+      if(base.numPos[n] >= 0) continue;
+      var alive = [], killMap = {};
+      for(k = 0; k < N; k++){
+        if(!live[k] || known[k] > 0) continue;
+        var known2 = known.slice(); known2[k] = n;
+        var run = propagate(mkEnv(R, C, live, known2, {}), Math.max(1, REFUTE_BUDGET));
+        if(run.contradiction){
+          var ch = run.stages.slice(); /* P60E-7: R6a — один на клетку */
+          ch.push({ type: 'R6c', n: n, k: k, why: contrWhyText(run.contradiction), hl: [run.contradiction.cell >= 0 ? run.contradiction.cell : k] });
+          killMap[k] = ch;
+        } else alive.push(k);
+      }
+      if(alive.length !== 2) continue;
+      surv[n] = { cells: alive.slice(), killMap: killMap };
+    }
+    for(n = 1; n <= N; n++){
+      if(!surv[n]) continue;
+      for(i = n + 1; i <= N; i++){
+        if(!surv[i]) continue;
+        if(surv[n].cells[0] !== surv[i].cells[0] || surv[n].cells[1] !== surv[i].cells[1]) continue;
+        var P1 = surv[n].cells[0], P2 = surv[n].cells[1];
+        var kills = [];
+        for(k = 0; k < N; k++){
+          if(!live[k] || known[k] > 0 || k === P1 || k === P2) continue;
+          if(surv[n].killMap[k] && surv[i].killMap[k]) kills.push({ k: k, a: surv[n].killMap[k], b: surv[i].killMap[k] });
+        }
+        var pl = null;
+        if(Math.abs(n - i) === 2){
+          var mm = (n + i) / 2;
+          if(base.numPos[mm] >= 0){
+            var mc = base.numPos[mm], cells = [];
+            for(j = 0; j < base.nbrCache[mc].length; j++){
+              var wv = base.nbrCache[mc][j];
+              if(live[wv] && known[wv] <= 0) cells.push(wv);
+            }
+            if(cells.length) pl = { m: mm, k: mc, cells: cells };
+          }
+        }
+        prs.push({ A: n, B: i, P1: P1, P2: P2, kills: kills, pl: pl, presentable: !!pl || kills.length <= 6 }); /* P62-1 */
+      }
+    }
+    /* P62-11: звёздная пара — плацдарм m с ровно двумя свободными конными соседями */
+    var ms, mf, qi, c1, c2, a1, b1, envS, dups;
+    for(ms = 2; ms <= N - 1; ms++){
+      if(base.numPos[ms] < 0) continue;
+      mf = [];
+      for(qi = 0; qi < base.nbrCache[base.numPos[ms]].length; qi++){
+        var wq = base.nbrCache[base.numPos[ms]][qi];
+        if(live[wq] && known[wq] <= 0) mf.push(wq);
+      }
+      if(mf.length !== 2) continue;
+      c1 = mf[0]; c2 = mf[1];
+      a1 = ms - 1; b1 = ms + 1;
+      if(base.numPos[a1] >= 0 || base.numPos[b1] >= 0) continue;
+      envS = mkEnv(R, C, live, known, bans || {});
+      var caS = cellsForNum(envS, a1), cbS = cellsForNum(envS, b1);
+      if(caS.length !== 2 || cbS.length !== 2) continue;
+      if(caS.indexOf(c1) < 0 || caS.indexOf(c2) < 0) continue;
+      if(cbS.indexOf(c1) < 0 || cbS.indexOf(c2) < 0) continue;
+      dups = false;
+      for(qi = 0; qi < prs.length; qi++){
+        var pq = prs[qi];
+        if(((pq.A === a1 && pq.B === b1) || (pq.A === b1 && pq.B === a1)) && pq.P1 === c1 && pq.P2 === c2) dups = true;
+      }
+      if(dups) continue;
+      prs.push({ A: a1, B: b1, P1: c1, P2: c2, kills: [], pl: { m: ms, k: base.numPos[ms], cells: [c1, c2] }, presentable: true, star: true }); /* P62-11 */
+    }
+    return prs;
+  }
+
+  /* P62-3: пары-драйверы шага */
+  function drvPair(env, k, n){
+    var out = [], u = {}, res = [], p;
+    /* P62-12: пара-блокировщик приоритетна — pairIdx указывает на реально сработавшую пару */
+    var cellsD = []; /* P62-15 */
+    if(env.pairs.length){
+      var twinD = mkEnv(env.R, env.C, env.live, env.known, env.bans, []), pd;
+      cellsD = cellsForNum(twinD, n);
+      for(pd = 0; pd < env.pairs.length; pd++){
+        if(cellsD.indexOf(env.pairs[pd].P1) >= 0 || cellsD.indexOf(env.pairs[pd].P2) >= 0) out.push(pd);
+      }
+    }
+    /* P62-15: generic-пара (сосед n±1 — член пары) входит в драйверы только если её
+       R8-фильтр реально отсёк хотя бы одного twin-кандидата числа n — иначе пара
+       не участвовала в сужении и не должна упоминаться в маршруте подсказки. */
+    var gL = (n > 1 && env.numPos[n - 1] < 0) ? env.pairOf[n - 1] : -1;
+    var gH = (n < env.N && env.numPos[n + 1] < 0) ? env.pairOf[n + 1] : -1;
+    if(gL >= 0 || gH >= 0){
+      var okR8 = function(kk, pd8){
+        var pr8 = env.pairs[pd8];
+        var m8 = (pr8.A === n - 1 || pr8.A === n + 1) ? pr8.A : pr8.B;
+        var other8 = (pr8.A === m8) ? pr8.B : pr8.A;
+        var cO = env.numPos[other8];
+        if(cO >= 0) return (cO === pr8.P1) ? env.adjSet[pr8.P2][kk] : env.adjSet[pr8.P1][kk];
+        return env.adjSet[pr8.P1][kk] || env.adjSet[pr8.P2][kk];
+      };
+      var gi;
+      for(gi = 0; gi < cellsD.length; gi++){
+        if(gL >= 0 && !okR8(cellsD[gi], gL)) out.push(gL);
+        if(gH >= 0 && !okR8(cellsD[gi], gH)) out.push(gH);
+      }
+    }
+    for(p = 0; p < out.length; p++) if(!u[out[p]]){ u[out[p]] = 1; res.push(out[p]); }
+    return res;
+  }
+
+  /* P62-4: pairHints — детектор → среда с presentable-парами → шаги R8 */
+  function pairHints(R, C, live, known, bans){
+    var prs = detectPairs(R, C, live, known, bans || {}), ok = [], i;
+    for(i = 0; i < prs.length; i++) if(prs[i].presentable) ok.push(prs[i]);
+    var env = mkEnv(R, C, live, known, bans || {}, ok);
+    var steps = enumerateSteps(env), out = [];
+    for(i = 0; i < steps.length; i++) if(steps[i].type === 'R8' && steps[i].drvPair && steps[i].drvPair.length) out.push(steps[i]);
+    out.sort(function(x, y){ return (x.k - y.k) || (x.n - y.n); });
+    for(i = 0; i < out.length; i++) out[i].pairIdx = out[i].drvPair[0];
+    return { pairs: ok, steps: out };
   }
 
   /* P60A-11: доказательство клетки — BFS по прямым правилам, затем R6 */
@@ -1127,7 +1325,8 @@ var REFUTE_BUDGET = 15; /* P60D-1: бюджет опровержения R6 — 
       var p = findProofFor(R, C, live, known0, k, maxDepth || MAX_DEPTH);
       if(p) res.push({ k: k, depth: p.depth, num: p.num, stages: p.stages, mode: p.mode });
     }
-    if(!res.length) return { dead: true, cells: [] };
+    if(!res.length) return { dead: true, cells: [] }; /* P62-7 */
+    res.sort(function(a,b){ return (a.depth - b.depth) || (a.k - b.k); });
     var minD = res[0].depth, i;
     for(i = 1; i < res.length; i++) if(res[i].depth < minD) minD = res[i].depth;
     return { dead: false, depth: minD, cells: res }; /* P60E-5 */
@@ -1146,14 +1345,18 @@ var REFUTE_BUDGET = 15; /* P60D-1: бюджет опровержения R6 — 
     PARITY_TEXT: PARITY_TEXT,
     MAX_DEPTH: MAX_DEPTH,
     REFUTE_BUDGET: REFUTE_BUDGET, /* P60E-9 */
-    propagate: function(p){ return propagate(mkEnv(p.R,p.C,p.live,p.known,p.bans||{}), p.budget || REFUTE_BUDGET); }, /* P60E-9 */
-    enumerateSteps: function(p){ return enumerateSteps(mkEnv(p.R,p.C,p.live,p.known,p.bans||{})); }, /* P60E-9 */
+    propagate: function(p){ return propagate(mkEnv(p.R,p.C,p.live,p.known,p.bans||{}, p.pairs), p.budget || REFUTE_BUDGET); }, /* P60E-9, P62-4 */
+    enumerateSteps: function(p){ return enumerateSteps(mkEnv(p.R,p.C,p.live,p.known,p.bans||{}, p.pairs)); }, /* P60E-9, P62-4 */
     find: function(p){ return find(p.R, p.C, p.live, p.known, p.maxDepth); },
     findProofFor: function(p){ return findProofFor(p.R, p.C, p.live, p.known, p.k, p.maxDepth); },
-    legalCandidates: function(p){ return legalCands(mkEnv(p.R, p.C, p.live, p.known, p.bans || {}), p.k); },
+    legalCandidates: function(p){ return legalCands(mkEnv(p.R, p.C, p.live, p.known, p.bans || {}, p.pairs), p.k); }, /* P62-4 */
     illegalReason: function(p){ return illegalReason(mkEnv(p.R, p.C, p.live, p.known, p.bans || {}), p.k, p.n); },
     stageText: stageText,
+    detectPairs: function(p){ return detectPairs(p.R, p.C, p.live, p.known, p.bans || {}); }, /* P62-4 */
+    pairHints: function(p){ return pairHints(p.R, p.C, p.live, p.known, p.bans || {}); }, /* P62-4 */
     candExplain: candExplain, /* P61-3 */
+    cellsForNum: function(p){ return cellsForNum(mkEnv(p.R, p.C, p.live, p.known, p.bans || {}, p.pairs || []), p.n); }, /* P62-11 */
+    refuteCandidates: function(p){ return refuteCandidates(p.R, p.C, p.live, p.known, p.k, p.cands, p.maxDepth || MAX_DEPTH); }, /* P62-9 */
     falseHypos: falseHypos, /* P61-3 */
     contrWhyText: contrWhyText,
     knownFromGame: knownFromGame
@@ -1664,16 +1867,21 @@ function detToggleLensMode(){
  }
 function detClearMenu(show){ el('clear-menu').style.display = show ? 'flex' : 'none'; }
 function detToggleClearMenu(){ if(!D.active) return; detClearMenu(el('clear-menu').style.display === 'none'); }
+function detP6231forget(k, n){ /* P62-31d: снятие гипотезы сбрасывает историю опровержений */
+  var key = k + '#' + n;
+  if(D.detRef31tags) delete D.detRef31tags[key];
+  if(D.detRef31dead) delete D.detRef31dead[key];
+}
 function detEraseWrong(){
   if(D.lensMode) return;
   detHintStop(); /* P61-10 */
   var removed = 0, k;
-  for(k in D.hypos){ if(D.truePath[D.hypos[k]-1] !== +k){ delete D.hypos[k]; removed++; } }
+  for(k in D.hypos){ if(D.truePath[D.hypos[k]-1] !== +k){ detP6231forget(+k, D.hypos[k]); delete D.hypos[k]; removed++; } }
   render();
   var w = detWinCheck();
   if(!w) setStatus(removed ? ('Стёрто ошибочных гипотез: ' + removed + '.') : 'Ошибочных гипотез нет.', '');
 }
-function detClearHypos(){ if(D.lensMode) return; D.hypos = {}; D.pickCell = null; el('num-picker').style.display = 'none'; detHintStop(); render(); setStatus('Гипотезы стёрты.', ''); }
+function detClearHypos(){ if(D.lensMode) return; D.detRef31tags = {}; D.detRef31dead = {}; D.hypos = {}; /* P62-31d */ D.pickCell = null; el('num-picker').style.display = 'none'; detHintStop(); render(); setStatus('Гипотезы стёрты.', ''); }
 function detNextSlot(){
   var used = {}, i;
   for(var a of D.anchors) used[a.num] = 1;
@@ -1838,17 +2046,361 @@ function detHoverOff(e){
   var cells = el('board').children;
   for(var i2=0;i2<cells.length;i2++) cells[i2].classList.remove('onward');
 }
+/* P62-19: display-хелперы координат и исключённых вариантов (движок не тронут) */
+function detP6219cell(k, C){ return '(' + (Math.floor(k / C) + 1) + ',' + (k % C + 1) + ')'; }
+function detP6219pos(known, n){ for(var i = 0; i < known.length; i++) if(known[i] === n) return i; return -1; }
+function detP6221world(realKnown, hypK, hypN, chain, upto){ /* P62-21: мир допущения — известное + гипотеза + шаги цепи до upto */
+  var w = realKnown.slice(), i, s;
+  if(hypK >= 0 && hypK < w.length) w[hypK] = hypN;
+  for(i = 0; i < upto && i < chain.length; i++){
+    s = chain[i];
+    if(s.type === 'R5ban' || s.type === 'R6a' || s.type === 'R6c' || s.type === 'V') continue;
+    if(s.k >= 0) w[s.k] = s.n;
+  }
+  return w;
+}
+function detP6221whyNot(ex, n, R, C, w){ /* P62-22: причина, которой число n отсечено от клетки, — только видимые факты мира */
+  var out = [];
+  var wantOdd = ex.cands.length ? (ex.cands[0] % 2 === 1) : null;
+  if(wantOdd !== null && ((n % 2 === 1) !== wantOdd)) out.push('чётность: здесь могут стоять только ' + (wantOdd ? 'нечётные' : 'чётные') + ' номера');
+  for(var i = 0; i < ex.notKn.length; i++){
+    if(ex.notKn[i].lost.indexOf(n) >= 0){
+      var m = ex.notKn[i].m, pm = -1, j;
+      for(j = 0; j < w.length; j++) if(w[j] === m){ pm = j; break; }
+      out.push('не конём от числа ' + m + (pm >= 0 ? ' (в ' + detP6219cell(pm, C) + ')' : ''));
+    }
+  }
+  for(var q = 0; q < ex.r3.length; q++) if(ex.r3[q].n === n) out.push(ex.r3[q].why);
+  return out.join('; ') || null;
+}
+function detP6223kni(kk, R, C){ /* P62-23: единая геометрия коня для всех разборов */
+  var mv = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]], r0 = Math.floor(kk / C), c0 = kk % C, out = [], q, nr, nc;
+  for(q = 0; q < 8; q++){ nr = r0 + mv[q][0]; nc = c0 + mv[q][1]; if(nr < 0 || nr >= R || nc < 0 || nc >= C) continue; out.push(nr * C + nc); }
+  return out;
+}
+function detP6223where(known, pm, w, hypK, lab, C){ /* P62-23: источник занятости — доска/допущение/вынужденно с номером этапа */
+  if(known[pm] > 0) return 'на доске';
+  if(pm === hypK) return 'допущение';
+  return 'вынужденно, этап ' + (lab && lab[pm] ? lab[pm] : '?');
+}
+function detP6223why(ex, n, w, known, hypK, hypN, lab, C, kk, R){ /* P62-23: причина исключения номера n в клетке kk — с источниками */
+  var i, pm;
+  if(ex.busy.indexOf(n) >= 0){ pm = w.indexOf(n); return 'число ' + n + ' уже стоит в ' + detP6219cell(pm, C) + ' (' + detP6223where(known, pm, w, hypK, lab, C) + ')'; }
+  for(i = 0; i < ex.notKn.length; i++) if(ex.notKn[i].lost.indexOf(n) >= 0){
+    pm = w.indexOf(ex.notKn[i].m);
+    return 'соседнее число ' + ex.notKn[i].m + ' стоит в ' + detP6219cell(pm, C) + ' (' + detP6223where(known, pm, w, hypK, lab, C) + '), конь из этой клетки не доходит до нашей — номер ' + n + ' отпадает';
+  }
+  for(i = 0; i < ex.r3.length; i++) if(ex.r3[i].n === n) return ex.r3[i].why + ' (все конные соседи клетки заняты известными числами)';
+  return null; /* P62-23: не обосновано видимыми причинами — браковка */
+}
+function detP6223world(known, hypK, hypN, arr, upto){ /* P62-23: мир одной цепи — сброс на последней R6a */
+  var j = Math.min(upto, arr.length - 1);
+  for(; j >= 0; j--) if(arr[j] && arr[j].type === 'R6a') break;
+  if(j < 0) j = 0;
+  return detP6221world(known, hypK, hypN, arr.slice(j), Math.max(0, upto - j));
+}
+function detP6219R1(st, R, C, live, known, world, hypK, hypN, lab){ /* P62-23: полный derivation — все альтернативы с причинами; причины исключений — в мире допущения; P62-22: candExplain мира + верификатор */
+  var w = world || known, parts = [], extra = [], kk, ck;
+  var posA = st.n > 1 ? w.indexOf(st.n - 1) : -1, posB = st.n < R * C ? w.indexOf(st.n + 1) : -1;
+  var nbrSet = {}, anch = [];
+  if(posA >= 0){ anch.push('числа ' + (st.n - 1) + ' в ' + detP6219cell(posA, C) + ' (' + detP6223where(known, posA, w, hypK, lab, C) + ')'); }
+  if(posB >= 0){ anch.push('числа ' + (st.n + 1) + ' в ' + detP6219cell(posB, C) + ' (' + detP6223where(known, posB, w, hypK, lab, C) + ')'); }
+  if(posA >= 0){ var na = detP6223kni(posA, R, C); for(var t = 0; t < na.length; t++) nbrSet[na[t]] = 1; }
+  if(posB >= 0){ var nb = detP6223kni(posB, R, C); for(var u = 0; u < nb.length; u++) nbrSet[nb[u]] = 1; }
+  if(anch.length){ /* P62-23: n встаёт только конём от поставленных соседей — перечисляем все конные клетки с причинами */
+    for(ck in nbrSet){
+      kk = +ck;
+      if(kk === st.k || !live[kk]) continue;
+      if(known[kk] > 0){ parts.push(detP6219cell(kk, C) + ' — занята числом ' + known[kk] + ' (на доске)'); continue; } /* P62-23: занятые на доске не пропускаем */
+      if(w[kk] > 0){ parts.push(detP6219cell(kk, C) + ' — ' + (kk === hypK ? 'занята допущением (число ' + hypN + ')' : 'занята числом ' + w[kk] + ' (вынужденно, этап ' + (lab && lab[kk] ? lab[kk] : '?') + ')')); extra.push(kk); continue; }
+      var ex = DET_ENGINE.candExplain({ R: R, C: C, live: live, known: w, k: kk });
+      if(ex.cands.indexOf(st.n) >= 0) return { fail: true }; /* P62-23: альтернатива жива — браковка подсказки целиком */
+      var why = detP6223why(ex, st.n, w, known, hypK, hypN, lab, C, kk, R);
+      if(!why) return { fail: true };
+      parts.push(detP6219cell(kk, C) + ' — ' + why);
+    }
+    if(!parts.length) return { fail: true }; /* P62-23: пустой вывод — браковка */
+    return { text: 'Число ' + st.n + ' обязано стоять конём от ' + anch.join(' и ') + '. Конём с ' + (posA >= 0 && posB >= 0 ? 'ними' : 'ним') + ' соседние клетки перечислены: ' + parts.join(', ') + '. Все прочие живые клетки — не конные соседи этих чисел — отпадают. Остаётся ' + detP6219cell(st.k, C) + '.', hlExtra: extra };
+  }
+  /* P62-23: поставленных соседей нет — перечисляем все живые свободные клетки с видимыми причинами */
+  for(kk = 0; kk < w.length; kk++){
+    if(kk === st.k || !live[kk] || known[kk] > 0 || w[kk] > 0) continue;
+    var ex2 = DET_ENGINE.candExplain({ R: R, C: C, live: live, known: w, k: kk });
+    if(ex2.cands.indexOf(st.n) >= 0) return { fail: true };
+    var wh2 = detP6223why(ex2, st.n, w, known, hypK, hypN, lab, C, kk, R);
+    if(!wh2) return { fail: true };
+    parts.push(detP6219cell(kk, C) + ' — ' + wh2);
+  }
+  if(!parts.length) return { fail: true };
+  return { text: 'Число ' + st.n + ' может встать только в ' + detP6219cell(st.k, C) + '. Прочие живые свободные клетки исключены: ' + parts.join(', ') + '.', hlExtra: extra };
+}
+/* P62-33: простой случай R3 — все конные соседи клетки заняты известными и кандидат по правилу n-1/n+1 единственный; перечисление дублирует уже сделанный вывод */
+function detP6233simple(k, R, C, known){
+  var nbs = detP6223kni(k, R, C), N = R * C, i, t, n, cnt = 0, cand = 0;
+  for(i = 0; i < nbs.length; i++) if(!known[nbs[i]]) return 0;
+  for(n = 2; n < N; n++){
+    if(known[n]) continue;
+    var pa = known.indexOf(n - 1), pb = known.indexOf(n + 1);
+    if(pa < 0 || pb < 0) continue;
+    var hitA = false, hitB = false;
+    for(t = 0; t < nbs.length; t++){ if(nbs[t] === pa) hitA = true; if(nbs[t] === pb) hitB = true; }
+    if(hitA && hitB){ cnt++; cand = n; if(cnt > 1) return 0; }
+  }
+  return cnt === 1 ? cand : 0;
+}
+function detP6219R2(st, R, C, live, known, world, hypK, hypN, lab){ /* P62-23: полный derivation R2/R3 — каждый иной кандидат с причиной */
+  var w = world || known, kk = st.k;
+  if(known[kk] > 0) return { fail: true };
+  var ex = DET_ENGINE.candExplain({ R: R, C: C, live: live, known: w, k: kk });
+  if(ex.cands.length !== 1 || ex.cands[0] !== st.n) return { fail: true }; /* P62-23: шаг не вынужден в видимом мире */
+  if(st.type === 'R3' && w === known && detP6233simple(kk, R, C, known) === st.n) return { skip: true }; /* P62-33: перечисление дублирует вывод — этап не показывается */
+  var parts = [], i, pm, t;
+  if(st.type === 'R3'){
+    var nbs = detP6223kni(kk, R, C), occs = [];
+    for(t = 0; t < nbs.length; t++) if(w[nbs[t]] > 0) occs.push(detP6219cell(nbs[t], C) + ' — ' + (known[nbs[t]] > 0 ? 'занята числом ' + known[nbs[t]] + ' (на доске)' : (nbs[t] === hypK ? 'занята допущением (число ' + hypN + ')' : 'занята числом ' + w[nbs[t]] + ' (вынужденно, этап ' + (lab && lab[nbs[t]] ? lab[nbs[t]] : '?') + ')')));
+    if(occs.length) parts.push('все конные соседи клетки заняты: ' + occs.join(', '));
+  }
+  if(ex.parity) parts.push('чётность: ' + ex.parity);
+  for(i = 0; i < ex.busy.length; i++){ pm = w.indexOf(ex.busy[i]); if(pm >= 0) parts.push('число ' + ex.busy[i] + ' уже стоит в ' + detP6219cell(pm, C) + ' (' + detP6223where(known, pm, w, hypK, lab, C) + ')'); }
+  for(i = 0; i < ex.notKn.length; i++){ pm = w.indexOf(ex.notKn[i].m); if(pm >= 0) parts.push('число ' + ex.notKn[i].m + ' стоит в ' + detP6219cell(pm, C) + ' (' + detP6223where(known, pm, w, hypK, lab, C) + '), конь не доходит до нашей клетки: номера ' + ex.notKn[i].lost.join(', ') + ' отпадают'); }
+  for(i = 0; i < ex.r3.length; i++) parts.push('число ' + ex.r3[i].n + ': ' + ex.r3[i].why + ' (все конные соседи клетки заняты известными числами)');
+  if(!parts.length) return { fail: true }; /* P62-23: нет исключённых — браковка */
+  return { text: 'В клетке ' + detP6219cell(kk, C) + ' может стоять только число ' + st.n + '. Остальные кандидаты исключены:\n' + parts.join('.\n') + '.', hlExtra: [] };
+}
+function detP6219step(st, R, C, live, known, world, hypK, hypN, lab){ /* P62-23: derivation + браковка R5/R8 */
+  if(st.type === 'R5' || st.type === 'R5ban' || st.type === 'R8') return { fail: true }; /* P62-23: посылка пары не развёрнута в цепи подсказки */
+  if(st.type === 'R1'){ var r1z = detP6219R1(st, R, C, live, known, world, hypK, hypN, lab); return (r1z && r1z.fail) ? { fail: true } : r1z; }
+  if(st.type === 'R2' || st.type === 'R3'){ var r2z = detP6219R2(st, R, C, live, known, world, hypK, hypN, lab); return (r2z && r2z.fail) ? { fail: true } : r2z; }
+  var t = DET_ENGINE.stageText(st), cellTxt = detP6219cell(st.k, C);
+  t = t.replace('В отмеченной клетке', 'В клетке ' + cellTxt).replace('в отмеченной клетке', 'в клетке ' + cellTxt).replace('У отмеченной клетки', 'У клетки ' + cellTxt);
+  return t;
+}
+function detP6219contr(st, C, R, live, world, realKnown, hypK, hypN, lab){ /* P62-21: полный разбор противоречия; P62-22: вид по тексту why + верификатор */
+  var hyp = detP6219cell(st.k, C);
+  var contr = (st.hl && st.hl.length) ? detP6219cell(st.hl[0], C) : hyp;
+  var lead = 'Допущение, что в ' + hyp + ' стоит ' + st.n + ', ведёт к противоречию: ';
+  var tail = '. Значит, числа ' + st.n + ' в ' + hyp + ' нет.';
+  var wc = st.whyKind || 'contrAdj'; /* P62-23: вид противоречия — структурно, не парсингом текста */
+  if(wc === 'candEmpty' && world){
+    var ck = (st.hl && st.hl[0] >= 0) ? st.hl[0] : st.k;
+    var exC = DET_ENGINE.candExplain({ R: R, C: C, live: live, known: world, k: ck });
+    if(exC.cands.length) return { fail: true }; /* P62-23: противоречие не воспроизводится в видимом мире — браковка */
+    var nbs = detP6223kni(ck, R, C), occ = [], free = [], occK = [], q, wk;
+    for(q = 0; q < nbs.length; q++){
+      wk = nbs[q];
+      if(!live[wk]) continue;
+      if(realKnown[wk] > 0) occ.push(detP6219cell(wk, C) + ' — занято числом ' + realKnown[wk] + ' (на доске)');
+      else if(world[wk] > 0){ occ.push(detP6219cell(wk, C) + (wk === hypK ? ' — занято допущением (число ' + hypN + ')' : ' — занято числом ' + world[wk] + ' (вынужденно, этап ' + (lab && lab[wk] ? lab[wk] : '?') + ')')); occK.push(wk); }
+      else free.push(detP6219cell(wk, C));
+    }
+    var body;
+    if(!free.length){ /* P62-21: все конные соседи заняты — в клетку не может дойти ни один номер */
+      body = 'все конные соседи клетки ' + contr + ' заняты: ' + occ.join(', ') + ' — в клетку не может прийти ни один номер.';
+    } else {
+      var ex = DET_ENGINE.candExplain({ R: R, C: C, live: live, known: world, k: ck });
+      body = 'свободные конные соседи клетки ' + contr + ': ' + free.join(', ') + ' — но ни один номер сюда не подходит.';
+      if(exC.parity) body += '\n' + exC.parity;
+      if(exC.busy.length) body += '\nЗанятые номера вычеркнуты: ' + exC.busy.join(', ') + '.';
+      var f2;
+      for(f2 = 0; f2 < exC.notKn.length; f2++) body += '\nЧисло ' + exC.notKn[f2].m + ' стоит не конём от клетки: ' + exC.notKn[f2].lost.join(' и ') + (exC.notKn[f2].lost.length > 1 ? ' отпадают' : ' отпадает') + '.';
+      for(f2 = 0; f2 < exC.r3.length; f2++) body += '\n• ' + exC.r3[f2].n + ' — ' + exC.r3[f2].why + '.';
+    }
+    return { text: lead + 'в клетке ' + contr + ' не остаётся ни одного правомерного кандидата.\n' + body + tail, hlExtra: occK };
+  }
+  function posInW(m){ for(var iz = 0; iz < world.length; iz++) if(world[iz] === m) return iz; return -1; } /* P62-31d — видна в contrAdj */
+  if(wc === 'numNoPlace' && world){ /* P62-22: полный разбор — куда числу встать нельзя и почему */
+    var nn = (st.whyNum != null) ? st.whyNum : st.n; /* P62-23: номер — структурно */
+    var pA = nn > 1 ? posInW(nn - 1) : -1, pB = nn < R * C ? posInW(nn + 1) : -1;
+    if(pA < 0 && pB < 0) return { fail: true };
+    if(pA < 0) pA = posInW(nn - 1); if(pB < 0) pB = posInW(nn + 1);
+    if(pA < 0 && pB < 0) return { fail: true };
+    var seenN = {}, la2 = pA >= 0 ? detP6223kni(pA, R, C) : [], lb2 = pB >= 0 ? detP6223kni(pB, R, C) : [], i2, kk2, partsN = [];
+    for(i2 = 0; i2 < la2.length; i2++) seenN[la2[i2]] = 1;
+    for(i2 = 0; i2 < lb2.length; i2++) seenN[lb2[i2]] = 1;
+    if(pA >= 0) partsN.push(detP6219cell(pA, C) + ' — здесь стоит ' + (nn - 1) + ' (' + detP6223where(realKnown, pA, world, hypK, lab, C) + ')');
+    if(pB >= 0) partsN.push(detP6219cell(pB, C) + ' — здесь стоит ' + (nn + 1) + ' (' + detP6223where(realKnown, pB, world, hypK, lab, C) + ')');
+    for(var cn in seenN){
+      kk2 = +cn;
+      if(!live[kk2] || kk2 === pA || kk2 === pB) continue;
+      if(world[kk2] > 0){ partsN.push(detP6219cell(kk2, C) + ' — ' + (realKnown[kk2] > 0 ? 'занята числом ' + realKnown[kk2] + ' (на доске)' : (kk2 === hypK ? 'занята допущением (число ' + hypN + ')' : 'занята числом ' + world[kk2] + ' (вынужденно, этап ' + (lab && lab[kk2] ? lab[kk2] : '?') + ')'))); continue; } /* P62-23: занятые с источниками */
+      var exN = DET_ENGINE.candExplain({ R: R, C: C, live: live, known: world, k: kk2 });
+      if(exN.cands.indexOf(nn) >= 0) return { fail: true };
+      var whN = detP6223why(exN, nn, world, realKnown, hypK, hypN, lab, C, kk2, R);
+      if(!whN) return { fail: true };
+      partsN.push(detP6219cell(kk2, C) + ' — ' + whN);
+    }
+    if(!partsN.length) return { fail: true };
+    return { text: lead + 'числу ' + nn + ' некуда встать: конные клетки возле его соседей исключены — ' + partsN.join(', ') + tail, hlExtra: [] };
+  }
+  if(wc === 'contrAdj' && world){ /* P62-23: координаты обоих чисел — из whyNum */
+    if(st.whyNum == null) return { fail: true };
+    var a1 = st.whyNum, b1 = st.whyNum + 1, pa2 = posInW(a1), pb2 = posInW(b1);
+    if(pa2 < 0 || pb2 < 0) return { fail: true };
+    return { text: lead + 'числа ' + a1 + ' и ' + b1 + ' стоят в ' + detP6219cell(pa2, C) + ' и ' + detP6219cell(pb2, C) + ', но не являются конями друг другу' + tail, hlExtra: [pa2, pb2] };
+  }
+  return { fail: true }; /* P62-23: неизвестный вид противоречия — браковка */
+}
+function detP6219R6a(st, C, R, live, known){ /* P62-23: сверка перечня кандидатов с реальной доской */
+  var ex6 = DET_ENGINE.candExplain({ R: R, C: C, live: live, known: known, k: st.k });
+  var a6 = (st.cands || []).slice().sort(function(x, y){ return x - y; }), b6 = ex6.cands.slice().sort(function(x, y){ return x - y; });
+  if(a6.join(',') !== b6.join(',')) return { fail: true };
+  var t = DET_ENGINE.stageText(st), cellTxt = detP6219cell(st.k, C);
+  t = t.replace('У этой клетки', 'У клетки ' + cellTxt).replace('допустим, здесь ' + st.n, 'допустим, в ' + cellTxt + ' стоит ' + st.n);
+  return t;
+}
+/* P62-24: функции парного маршрута */
+function detP6219R1P(st, R, C, live, known){
+  var m = st.m, mk = st.mk, P1 = st.P1, P2 = st.P2, n = st.n;
+  if(known[mk] !== m) return { fail: true };
+  if(known[P1] > 0 || known[P2] > 0 || !live[P1] || !live[P2]) return { fail: true };
+  var nbs = detP6223kni(mk, R, C), occ = [], free = [], i;
+  for(i = 0; i < nbs.length; i++){
+    var kk = nbs[i];
+    if(known[kk] > 0) occ.push(detP6219cell(kk, C) + ' — занята числом ' + known[kk] + ' (на доске)');
+    else if(live[kk]) free.push(kk);
+  }
+  if(free.length !== 2) return { fail: true }; /* P62-24: звёздность — ровно два свободных конных соседа */
+  if(Math.min(free[0], free[1]) !== Math.min(P1, P2) || Math.max(free[0], free[1]) !== Math.max(P1, P2)) return { fail: true };
+  var q, exq;
+  for(q = 0; q < live.length; q++){ /* P62-24: n легально только в P1/P2 — сверка по всем живым клеткам */
+    if(q === P1 || q === P2 || !live[q] || known[q] > 0) continue;
+    exq = DET_ENGINE.candExplain({ R: R, C: C, live: live, known: known, k: q });
+    if(exq.cands.indexOf(n) >= 0) return { fail: true }; /* альтернатива жива — браковка маршрута */
+  }
+  exq = DET_ENGINE.candExplain({ R: R, C: C, live: live, known: known, k: P1 });
+  if(exq.cands.indexOf(n) < 0) return { fail: true };
+  exq = DET_ENGINE.candExplain({ R: R, C: C, live: live, known: known, k: P2 });
+  if(exq.cands.indexOf(n) < 0) return { fail: true };
+  var t = 'Число ' + n + ' обязано стоять конём от числа ' + m + ' в ' + detP6219cell(mk, C) + ' (на доске). Конём от него заняты: ' + (occ.length ? occ.join(', ') : 'ни одной клетки') + '; свободны ровно две клетки: ' + detP6219cell(P1, C) + ' и ' + detP6219cell(P2, C) + '. Все прочие живые клетки — не конные соседи числа ' + m + ' — отпадают. Значит, ' + n + ' — только в ' + detP6219cell(P1, C) + ' или ' + detP6219cell(P2, C) + '.';
+  return { text: t, hlExtra: [mk] };
+}
+function detP6224R6aP(n, k, pairAB, excluded, R, C, live, known){
+  var ex6 = DET_ENGINE.candExplain({ R: R, C: C, live: live, known: known, k: k });
+  var rest = [], i;
+  for(i = 0; i < ex6.cands.length; i++) if(ex6.cands[i] !== pairAB[0] && ex6.cands[i] !== pairAB[1]) rest.push(ex6.cands[i]);
+  var exS = rest.slice().sort(function(x, y){ return x - y; }).join(', ');
+  var exD = excluded.slice().sort(function(x, y){ return x - y; }).join(', ');
+  if(exS !== exD) return { fail: true }; /* P62-24: перечень исключённых должен совпадать с реальным */
+  var t = 'У клетки ' + detP6219cell(k, C) + ' кандидаты — только числа пары: ' + pairAB[0] + ' и ' + pairAB[1] + ' (этапы выше' + (rest.length ? '; прочие кандидаты ' + exS + ' отпадают — клетка из пары' : '') + '). Допустим, в ' + detP6219cell(k, C) + ' стоит ' + n + '.';
+  return t;
+}
+function detP6224pairSteps(k, R, C, live, known){
+  var ph = DET_ENGINE.pairHints({ R: R, C: C, live: live, known: known });
+  if(!ph || !ph.pairs.length) return null;
+  var ex = DET_ENGINE.candExplain({ R: R, C: C, live: live, known: known, k: k });
+  var prs = [], i;
+  for(i = 0; i < ph.pairs.length; i++){
+    var p = ph.pairs[i];
+    if(!p.star) continue;
+    if(p.P1 !== k && p.P2 !== k) continue;
+    var restC = [];
+    for(var q = 0; q < ex.cands.length; q++) if(ex.cands[q] !== p.A && ex.cands[q] !== p.B) restC.push(ex.cands[q]);
+    if(!restC.length) continue; /* P62-24: пара не сужает — маршрут не нужен */
+    prs.push({ pair: p, rest: restC });
+  }
+  if(!prs.length) return null;
+  var ri, rA, rB, pick = null;
+  for(ri = 0; ri < prs.length && !pick; ri++){
+    var p2 = prs[ri].pair;
+    rA = DET_ENGINE.refuteCandidates({ R: R, C: C, live: live, known: known, k: k, cands: [p2.A] });
+    if(rA.refuted.length === 1) pick = { pair: p2, n: p2.A, ch: rA.refuted[0].chain, cands: rA.refuted[0].cands, mate: p2.B };
+    else {
+      rB = DET_ENGINE.refuteCandidates({ R: R, C: C, live: live, known: known, k: k, cands: [p2.B] });
+      if(rB.refuted.length === 1) pick = { pair: p2, n: p2.B, ch: rB.refuted[0].chain, cands: rB.refuted[0].cands, mate: p2.A };
+    }
+  }
+  if(!pick) return null; /* P62-24: ни одно число пары не опровергается — откат к обычному маршруту */
+  var pp = pick.pair, steps = [], idx = 0;
+  var sA = detP6219R1P({ n: pp.A, m: pp.pl.m, mk: pp.pl.k, P1: pp.P1, P2: pp.P2 }, R, C, live, known);
+  if(sA && sA.fail) return null;
+  steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl([k, pp.pl.k].concat(sA.hlExtra || [])), text: sA.text });
+  var sB = detP6219R1P({ n: pp.B, m: pp.pl.m, mk: pp.pl.k, P1: pp.P1, P2: pp.P2 }, R, C, live, known);
+  if(sB && sB.fail) return null;
+  steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl([k, pp.pl.k].concat(sB.hlExtra || [])), text: sB.text });
+  var restTxt = prs[ri - 1].rest.slice().sort(function(x, y){ return x - y; }).join(', ');
+  steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl([k, pp.P1, pp.P2]),
+    text: 'Числа ' + pp.A + ' и ' + pp.B + ' — только в ' + detP6219cell(pp.P1, C) + ' и ' + detP6219cell(pp.P2, C) + ' (этапы выше). Наша клетка ' + detP6219cell(k, C) + ' — одна из парных, значит в ней может стоять только ' + pp.A + ' или ' + pp.B + '.' + (restTxt ? ' Прочие кандидаты клетки — ' + restTxt + ' — отпадают.' : '') });
+  var r6 = detP6224R6aP(pick.n, k, [pp.A, pp.B], prs[ri - 1].rest, R, C, live, known);
+  if(r6 && r6.fail) return null;
+  steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl([k]), text: r6 });
+  var lab9 = {};
+  for(var w9 = 0; w9 < pick.ch.length; w9++){
+    var st9 = pick.ch[w9];
+    if(st9.type === 'R6a') continue;
+    if(st9.type === 'R5' || st9.type === 'R5ban' || st9.type === 'R8') return null; /* P62-23: строгий режим цепи */
+    var w21 = detP6223world(known, k, pick.n, pick.ch, w9); /* P62-23: мир одной цепи */
+    if(st9.type === 'R6c'){
+      var c9 = detP6219contr(st9, C, R, live, w21, known, k, pick.n, lab9);
+      if(c9 && c9.fail) return null;
+      steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl((st9.hl || [k]).concat(c9.hlExtra || [])), text: c9.text });
+      continue;
+    }
+    var s9 = detP6219step(st9, R, C, live, known, w21, k, pick.n, lab9);
+    if(s9 && s9.fail) return null;
+    if(s9 && s9.skip) continue; /* P62-33 */
+    var t9 = (s9 && s9.text) ? s9.text : s9;
+    var lb9 = idx;
+    steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl((st9.hl || [st9.k]).concat((s9 && s9.hlExtra) || [])), text: t9 });
+    if(st9.type === 'R1' || st9.type === 'R2' || st9.type === 'R3') lab9[st9.k] = lb9;
+  }
+  steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl([k]), text: DET_ENGINE.stageText({ type: 'V', n: pick.mate, k: k }) });
+  steps.kind = 'refute'; steps.benefit = steps.length; /* P62-25: единая цена — этапы вывода */
+  steps.p62_24 = 1;
+  return steps;
+}
+function detP6231fhText(fh, C){ /* P62-31f: перечень — только объявление с координатами; обоснование живёт в этапах опровержений */
+  var t = 'Ложные гипотезы на доске:', i;
+  for(i = 0; i < fh.length; i++){
+    var hr = Math.floor(fh[i].k / C), hc = fh[i].k % C;
+    t += '\n• число ' + fh[i].n + ' в клетке (' + (hr + 1) + ',' + (hc + 1) + ')';
+  }
+  return t;
+}
+function detP6231refuteStages(h){ /* P62-31: цепь опровержения ложной гипотезы -> этапы показа (машина P62-19) */
+  var R = D.R, C = D.C, live = D.liveMask, known = DET_ENGINE.knownFromGame();
+  var steps = [], idx = 0, labM = {}, k = h.k, n = h.n, i;
+  for(i = 0; i < h.stages.length; i++){
+    var st = h.stages[i];
+    if(st.type === 'R6a'){
+      labM = {};
+      var ra6 = detP6219R6a(st, C, R, live, known);
+      if(ra6 && ra6.fail) return null;
+      steps.push({ label: 'Этап ' + (idx++ + 1), hl: detUniqHl([k]), text: ra6 });
+      continue;
+    }
+    if(st.type === 'R5' || st.type === 'R5ban' || st.type === 'R8') return null; /* P62-23: посылка пары не развёрнута */
+    if(st.type === 'R6c'){
+      var w31 = detP6223world(known, k, n, h.stages, i);
+      var c31 = detP6219contr(st, C, R, live, w31, known, k, n, labM);
+      if(c31 && c31.fail) return null;
+      steps.push({ label: 'Этап ' + (idx++ + 1), hl: detUniqHl((st.hl || [k]).concat(c31.hlExtra || [])), text: c31.text });
+      continue;
+    }
+    if(st.type === 'V'){ steps.push({ label: 'Этап ' + (idx++ + 1), hl: st.hl || [k], text: DET_ENGINE.stageText(st) }); continue; }
+    var w31s = detP6223world(known, k, n, h.stages, i);
+    var s31 = detP6219step(st, R, C, live, known, w31s, k, n, labM);
+    if(s31 && s31.fail) return null;
+    if(s31 && s31.skip) continue; /* P62-33 */
+    var t31 = (s31 && s31.text) ? s31.text : s31;
+    var lb31 = idx++ + 1;
+    steps.push({ label: 'Этап ' + lb31, hl: detUniqHl((st.hl || [st.k]).concat((s31 && s31.hlExtra) || [])), text: t31 });
+    if(st.type === 'R1' || st.type === 'R2' || st.type === 'R3') labM[st.k] = lb31;
+  }
+  return steps;
+}
+
 /* P61-7: поэтапная подсказка детектива.
    Этап 0 (глобально на момент запроса): ложные гипотезы; при чистоте пропускается.
    Этап 1: присмотр к клетке. Этап 2: кандидаты и обоснование отбора (заметки не участвуют).
    Далее: отсевы по одному кандидату за «Следующую». Финал: вывод V. */
 function detHintSteps(k){
-  var C = D.C, live = D.liveMask;
+  var R = D.R, C = D.C, live = D.liveMask; /* P62-20 */
   var known = DET_ENGINE.knownFromGame();
   var steps = [];
   var r0 = Math.floor(k / C), c0 = k % C;
   var idx = 0;
   var fh = DET_ENGINE.falseHypos({ R: D.R, C: C, live: live, known: known, hypos: D.hypos });
+  /* P62-31b: перечень ложных гипотез — по фактам доски, без вычитания опровергнутых */
   if(fh.length){
     var t0 = 'Ложные гипотезы на доске:';
     for(var i0 = 0; i0 < fh.length; i0++){
@@ -1865,40 +2417,185 @@ function detHintSteps(k){
     idx = 1;
   }
   steps.push({ label: 'Этап ' + (idx++), hl: [k], text: 'Присмотритесь к клетке (' + (r0 + 1) + ',' + (c0 + 1) + ').' });
-  var ex = DET_ENGINE.candExplain({ R: D.R, C: C, live: live, known: known, k: k });
-  steps.push({ label: 'Этап ' + (idx++), hl: [k], text: detCandText(ex) });
-  var proof = DET_ENGINE.findProofFor({ R: D.R, C: C, live: live, known: known, k: k });
+  var proof = DET_ENGINE.findProofFor({ R: D.R, C: C, live: live, known: known, k: k }); /* P62-8 */
   if(!proof) return null;
   if(proof.mode === 'direct'){
-    steps.push({ label: 'Этап ' + (idx++), hl: [k], text: DET_ENGINE.stageText({ type: 'V', n: proof.num, k: k }) });
+    var sj = detShortJust(k, proof.num, known, D.R, C, live);
+    if(sj){
+      steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl([k, sj.kM]), text: sj.text });
+      steps.kind = 'direct'; /* P62-22 */ 
+      return steps;
+    }
+  }
+  var p24 = detP6224pairSteps(k, R, C, live, known); /* P62-24: парный факт в рефутационном канале */
+  if(p24){ /* P62-24b: этапы пары добавляются к уже показанным этапам 0/1 */
+    for(var q24 = 0; q24 < p24.length; q24++) steps.push({ label: 'Этап ' + (idx++), hl: p24[q24].hl, text: p24[q24].text });
+    steps.kind = 'refute'; steps.benefit = steps.length; /* P62-25: единая цена — этапы вывода; правило сильнейшей причины сохранено */
     return steps;
   }
-  var pending = [], pHl = [];
+  var ex = DET_ENGINE.candExplain({ R: D.R, C: C, live: live, known: known, k: k }); /* P62-24 */
+  steps.push({ label: 'Этап ' + (idx++), hl: [k], text: detCandText(ex, { R: D.R, C: C, k: k, known: known }) }); /* P62-13 */
+  if(proof.mode === 'direct'){ /* P62-9: отсечения кандидатов показываются перед выводом */
+    var ref9 = DET_ENGINE.refuteCandidates({ R: D.R, C: C, live: live, known: known, k: k, cands: ex.cands });
+    if(ref9.alive.length === 1 && ref9.alive[0].n === proof.num && ref9.refuted.length === ex.cands.length - 1){ /* P62-9b: жив остаётся только доказанный номер */
+      for(var q9 = 0; q9 < ref9.refuted.length; q9++){
+        var ch9 = ref9.refuted[q9].chain, lab9 = {}; /* P62-23: карта «клетка -> номер этапа» */
+        var rh9 = detP6219R6a({ type: 'R6a', n: ref9.refuted[q9].n, k: k, cands: ref9.refuted[q9].cands }, C, R, live, known); /* P62-23 */
+        if(rh9 && rh9.fail) return null;
+        steps.push({ label: 'Этап ' + (idx++), hl: [k], text: rh9 }); /* P62-19 */
+        for(var w9 = 0; w9 < ch9.length; w9++){
+          var st9 = ch9[w9];
+          if(st9.type === 'R6a') continue;
+          if(st9.type === 'R5' || st9.type === 'R5ban' || st9.type === 'R8') return null; /* P62-23 */
+          var w21 = detP6223world(known, k, ref9.refuted[q9].n, ch9, w9); /* P62-23: мир одной цепи */
+          if(st9.type === 'R6c'){
+            var c9 = detP6219contr(st9, C, R, live, w21, known, k, ref9.refuted[q9].n, lab9); /* P62-23 */
+            if(c9 && c9.fail) return null; /* P62-22: верификатор — подсказка бракуется целиком */
+            steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl((st9.hl || [k]).concat(c9.hlExtra || [])), text: c9.text }); /* P62-21 */
+            continue;
+          }
+          var s9 = detP6219step(st9, R, C, live, known, w21, k, ref9.refuted[q9].n, lab9); /* P62-23 */
+          if(s9 && s9.fail) return null; /* P62-22: верификатор */
+          if(s9 && s9.skip) continue; /* P62-33 */
+          var t9 = (s9 && s9.text) ? s9.text : s9;
+          var lb9 = idx;
+          steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl((st9.hl || [st9.k]).concat((s9 && s9.hlExtra) || [])), text: t9 }); /* P62-21 */
+          if(st9.type === 'R1' || st9.type === 'R2' || st9.type === 'R3') lab9[st9.k] = lb9; /* P62-23 */
+        }
+      }
+      for(var w2 = 0; w2 < proof.stages.length; w2++){
+        var st2 = proof.stages[w2];
+        if(st2.type === 'V') continue;
+        var sd8 = detP6219step(st2, R, C, live, known, known, -1, 0, {}); /* P62-23: мир = реальная доска */
+        if(sd8 && sd8.fail) return null; /* P62-23 */
+        if(sd8 && sd8.skip) continue; /* P62-33: простой случай — этап перечисления не показывается */
+        steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl([k].concat(st2.hl || []).concat((sd8 && sd8.hlExtra) || [])), text: (sd8 && sd8.text) ? sd8.text : sd8 }); /* P62-20 */
+      }
+      steps.push({ label: 'Этап ' + (idx++), hl: [k], text: DET_ENGINE.stageText({ type: 'V', n: proof.num, k: k }) });
+      steps.kind = 'direct'; steps.benefit = steps.length; /* P62-25: единая цена — этапы вывода */
+      return steps;
+    }
+  }
+  var hK21 = -1, hN21 = 0, labM = {}; /* P62-23: карта этапов для источников занятости */
   for(var i2 = 0; i2 < proof.stages.length; i2++){
     var st = proof.stages[i2];
-    if(st.type === 'R6a') continue; /* перечисление кандидатов поглощено Этапом 2 */
+    if(st.type === 'R6a'){ /* P62-19: этап гипотезы с перечнем кандидатов */
+      hK21 = st.k; hN21 = st.n; labM = {}; /* P62-23: сброс карты на границе цепи */
+      var ra6 = detP6219R6a(st, C, R, live, known); /* P62-23: сверка перечня */
+      if(ra6 && ra6.fail) return null;
+      steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl([k]), text: ra6 });
+      continue;
+    }
+    if(st.type === 'R5' || st.type === 'R5ban' || st.type === 'R8') return null; /* P62-23: посылка пары не развёрнута */
     if(st.type === 'R6c'){
-      var lines = ['Допустим, здесь ' + st.n + '.'].concat(pending);
-      lines.push(DET_ENGINE.stageText(st));
-      steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl([k].concat(pHl).concat(st.hl || [])), text: lines.join('\n') });
-      pending = []; pHl = [];
+      var w21p = detP6223world(known, hK21, hN21, proof.stages, i2); /* P62-23: мир одной цепи */
+      var c9p = detP6219contr(st, C, R, live, w21p, known, hK21, hN21, labM); /* P62-23 */
+      if(c9p && c9p.fail) return null; /* P62-22: верификатор */
+      steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl((st.hl || [k]).concat(c9p.hlExtra || [])), text: c9p.text }); /* P62-21 */
       continue;
     }
     if(st.type === 'V'){
       steps.push({ label: 'Этап ' + (idx++), hl: st.hl || [k], text: DET_ENGINE.stageText(st) });
       continue;
     }
-    pending.push(DET_ENGINE.stageText(st));
-    pHl = pHl.concat(st.hl || []);
+    var w21s = detP6223world(known, hK21, hN21, proof.stages, i2); /* P62-23 */
+    var s21 = detP6219step(st, R, C, live, known, w21s, hK21, hN21, labM); /* P62-23 */
+    if(s21 && s21.fail) return null; /* P62-22: верификатор */
+    if(s21 && s21.skip) continue; /* P62-33 */
+    var t21 = (s21 && s21.text) ? s21.text : s21;
+    var lbM = idx;
+    steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl((st.hl || [st.k]).concat((s21 && s21.hlExtra) || [])), text: t21 }); /* P62-21 */
+    if(st.type === 'R1' || st.type === 'R2' || st.type === 'R3') labM[st.k] = lbM; /* P62-23 */
   }
+  steps.kind = proof.mode === 'refute' ? 'refute' : 'direct'; /* P62-22 */
+  steps.benefit = steps.length; /* P62-25: единая цена — этапы вывода */
   return steps;
+}
+/* P62-8: короткое обоснование прямого шага — у известного соседа n±1 ровно один свободный конный сосед */
+function detShortJust(k, n, known, R, C, live){
+  var mv = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+  function nb(kk){
+    var r0 = Math.floor(kk / C), c0 = kk % C, out = [];
+    for(var q = 0; q < 8; q++){
+      var nr = r0 + mv[q][0], nc = c0 + mv[q][1];
+      if(nr < 0 || nr >= R || nc < 0 || nc >= C) continue;
+      out.push(nr * C + nc);
+    }
+    return out;
+  }
+  function pos(kk){ return '(' + (Math.floor(kk / C) + 1) + ',' + (kk % C + 1) + ')'; }
+  var touch = nb(k), candsM = [], i, j;
+  for(i = 0; i < touch.length; i++){
+    var val = known[touch[i]];
+    if(val === n - 1 || val === n + 1) candsM.push(touch[i]);
+  }
+  for(i = 0; i < candsM.length; i++){
+    var kM = candsM[i], free = [], parts = [];
+    var ln = nb(kM);
+    for(j = 0; j < ln.length; j++){
+      var w = ln[j];
+      if(known[w]) parts.push(pos(w) + ' — ' + known[w]);
+      else if(!live[w]) parts.push(pos(w) + ' — сожжена');
+      else { parts.push(pos(w) + ' — свободна'); free.push(w); }
+    }
+    if(free.length === 1 && free[0] === k){
+      var M = known[kM];
+      var text = 'Число ' + n + ' обязано стоять конём от ' + M + ' в клетке ' + pos(kM) + '.' +
+        '\nКонные соседи ' + M + ': ' + parts.join(', ') + '.' +
+        '\nСвободный сосед один: ' + pos(k) + '.' +
+        '\nСледовательно, ставим ' + n + '.';
+      return { kM: kM, text: text };
+    }
+  }
+  return null;
 }
 function detUniqHl(arr){
   var o = {}, out = [];
   for(var i = 0; i < arr.length; i++) if(!o[arr[i]]){ o[arr[i]] = 1; out.push(arr[i]); }
   return out;
 }
-function detCandText(ex){
+/* P62-13: конные соседи клетки и компактный текст этапа кандидатов */
+function detNbrInfo(R, C, k, known){
+  var nbr = [], all = true;
+  for(var i = 0; i < MOVES.length; i++){
+    var r = Math.floor(k/C)+MOVES[i][0], c = (k%C)+MOVES[i][1];
+    if(r<0||r>=R||c<0||c>=C) continue;
+    var w = r*C+c;
+    if(known[w]) nbr.push({ k: w, n: known[w] }); else all = false;
+  }
+  return { cells: nbr, all: all };
+}
+function detCandCompact(ex, R, C, k, known){
+  var nbr = detNbrInfo(R, C, k, known);
+  if(!nbr.all || !nbr.cells.length) return null;
+  var ns = [];
+  for(var i = 0; i < ex.cands.length; i++){
+    var n = ex.cands[i];
+    if(n-1 < 1 || n+1 > R*C) continue;
+    var a = -1, b = -1;
+    for(var j = 0; j < known.length; j++){ if(known[j] === n-1) a = j; if(known[j] === n+1) b = j; }
+    if(a < 0 || b < 0) continue;
+    var okA = false, okB = false;
+    for(var j2 = 0; j2 < nbr.cells.length; j2++){ if(nbr.cells[j2].k === a) okA = true; if(nbr.cells[j2].k === b) okB = true; }
+    if(okA && okB) ns.push({ n: n, a: known[a], b: known[b] });
+  }
+  if(!ns.length) return null;
+  var t = 'Все соседние поля этой клетки заняты: ' + nbr.cells.map(function(x){ return x.n; }).join(', ') + '.';
+  t += '\nЧисло может встать сюда, только если оба его соседа — n-1 и n+1 — стоят в соседних полях.';
+  if(ns.length === 1){
+    t += '\nИз номеров, ещё не стоящих на доске, этому условию удовлетворяет только ' + ns[0].n + '. Его соседи ' + ns[0].a + ' и ' + ns[0].b + ' стоят в соседних полях.';
+  } else {
+    var parts = [];
+    for(var q = 0; q < ns.length; q++) parts.push(ns[q].n + ' (соседи ' + ns[q].a + ' и ' + ns[q].b + ')');
+    t += '\nИз номеров, ещё не стоящих на доске, этому условию удовлетворяют: ' + parts.join(', ') + '.';
+  }
+  return t;
+}
+function detCandText(ex, ctx){
+  if(ctx){ /* P62-13 */
+    var cc = detCandCompact(ex, ctx.R, ctx.C, ctx.k, ctx.known);
+    if(cc) return cc;
+  }
   var t = 'Кандидаты клетки: ' + ex.cands.join(', ') + '.';
   t += '\n' + ex.parity;
   if(ex.busy.length) t += '\nЗанятые номера вычеркнуты: ' + ex.busy.join(', ') + '.';
@@ -1912,36 +2609,437 @@ function detCandText(ex){
   }
   return t;
 }
-function detHintStart(){
+/* P62-28: координаты в текстах стадий цепей + сбор клеток этапа */
+function detStageTxtC(st, C){
+  var s = DET_ENGINE.stageText(st);
+  if(!s) return '';
+  if(st.type === 'R8') return 'Число ' + st.n + ' может встать только в клетку ' + detP6219cell(st.k, C) + ' — остальные его места зарезервированы парами (этапы выше).';
+  var c = (st.k >= 0) ? detP6219cell(st.k, C) : '';
+  if(c){
+    s = s.replace('В отмеченной клетке', 'В клетке ' + c);
+    s = s.replace('в отмеченной клетке', 'в клетке ' + c);
+    s = s.replace('У отмеченной клетки', 'У клетки ' + c);
+    s = s.replace('в отмеченную клетку', 'в клетку ' + c);
+    s = s.replace('отмеченную клетку', 'клетку ' + c);
+    s = s.replace('отмеченной клетке', 'клетке ' + c);
+    s = s.replace('отмеченная клетка', 'клетка ' + c);
+  }
+  return s;
+}
+function detChainHl(chain){
+  var out = [], i;
+  for(i = 0; i < chain.length; i++){
+    var s = chain[i];
+    if(!s || s.type === 'R6c') continue;
+    if(s.k >= 0 && out.indexOf(s.k) < 0) out.push(s.k);
+  }
+  return out;
+}
+function detPairChainText(chain, C){
+  var mid = [], i, why = '';
+  for(i = 0; i < chain.length; i++){
+    if(chain[i].type === 'R6c'){ why = chain[i].why; continue; }
+    var s = detStageTxtC(chain[i], C); /* P62-28 */
+    if(s) mid.push(s);
+  }
+  var n = chain[chain.length - 1].n;
+  return 'допустим, здесь ' + n + (mid.length ? '; ' + mid.join('; ') : '') + ' — противоречие: ' + why + '. Значит, числа ' + n + ' здесь нет.';
+}
+/* P62-30a: хелпер самодостаточен — KN живёт в замыкании DET_ENGINE, сюда не виден */
+function detP6230nbr(k, R, C){ var r = Math.floor(k/C), c = k%C, o = [], i, nr, nc; for(i = 0; i < 8; i++){ var P6230KN = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]; nr = r + P6230KN[i][0]; nc = c + P6230KN[i][1]; if(nr < 0 || nr >= R || nc < 0 || nc >= C) continue; o.push(nr*C + nc); } return o; }
+function detP6230full(kns, live, known, R, C){ var out = [], seen = {}, a, i, w, nb; for(a = 0; a < kns.length; a++){ nb = detP6230nbr(kns[a].k, R, C); for(i = 0; i < nb.length; i++){ w = nb[i]; if(!live[w] || known[w]) continue; if(seen[w]) continue; seen[w] = 1; out.push(w); } } return out; }
+function detP6230why(k, n, kns, known, R, C){
+  function cell(j){ return '(' + (Math.floor(j/C) + 1) + ',' + (j%C + 1) + ')'; }
+  var nbrs = detP6230nbr(k, R, C), occ = [], i;
+  for(i = 0; i < nbrs.length; i++) if(known[nbrs[i]]) occ.push(nbrs[i]);
+  if(occ.length && occ.length === nbrs.length){ /* R3: все конные соседи заняты известными */
+    var sets = [];
+    for(i = 0; i < occ.length; i++) sets.push([known[occ[i]] - 1, known[occ[i]] + 1]);
+    var inter = sets[0].filter(function(m){ return sets.every(function(ss){ return ss.indexOf(m) >= 0; }); });
+    var list = occ.map(function(j){ return known[j] + ' в ' + cell(j); }).join(', ');
+    if(!inter.length) return 'В ' + cell(k) + ' все конные соседи заняты известными числами: ' + list + '. Ни одно число не обязано стоять конём и от них всех. Значит, для числа ' + n + ' клетка ' + cell(k) + ' отпадает.';
+    return 'В ' + cell(k) + ' все конные соседи заняты известными числами: ' + list + '. Номер в ' + cell(k) + ' обязан быть конём и от каждого из них — это может быть только ' + inter.join(' или ') + '. Значит, для числа ' + n + ' клетка ' + cell(k) + ' отпадает.';
+  }
+  if(kns.length){ /* чётность цвета */
+    var a0 = kns[0], need = (colorOf(a0.k, C) + (n - a0.n)) % 2; if(need < 0) need += 2;
+    if(colorOf(k, C) !== need) return PARITY_TEXT + ' Число ' + n + ' обязано лежать на клетках цвета, который ' + (((n - a0.n) % 2 + 2) % 2 === 0 ? 'совпадает с клеткой числа ' + a0.n : 'противоположен клетке числа ' + a0.n) + ' в ' + cell(a0.k) + '. Клетка ' + cell(k) + ' другого цвета — для числа ' + n + ' она отпадает.';
+  }
+  return 'Клетка ' + cell(k) + ' не подходит для числа ' + n + ' по правилам пути.';
+}
+/* P62-5: парная ветка подсказки — этапы 0, 1П, 2П (плацдарм и отсечения), 3П, финал */
+function detPairSteps(pr, st, pairsAll){ /* P62-14: pairsAll — все пары канала, для полного маршрута */
+  var C = D.C, steps = [], idx = 0, i, j;
+  if(!pairsAll) pairsAll = [pr]; /* P62-14 */
+  function pos(k){ return '(' + (Math.floor(k / C) + 1) + ',' + (k % C + 1) + ')'; }
+  var known = DET_ENGINE.knownFromGame();
+  var fh = DET_ENGINE.falseHypos({ R: D.R, C: C, live: D.liveMask, known: known, hypos: D.hypos });
+  /* P62-31b: перечень ложных гипотез — по фактам доски, без вычитания опровергнутых */
+  if(fh.length){
+    var t0 = 'Ложные гипотезы на доске:';
+    for(i = 0; i < fh.length; i++){
+      var hr = Math.floor(fh[i].k / C), hc = fh[i].k % C;
+      t0 += '\n• число ' + fh[i].n + ' в клетке (' + (hr + 1) + ',' + (hc + 1) + ')';
+      if(fh[i].text) t0 += ' — ' + fh[i].text;
+      else {
+        var why0 = '';
+        for(j = 0; j < fh[i].stages.length; j++) if(fh[i].stages[j].type === 'R6c') why0 = fh[i].stages[j].why;
+        t0 += ' — допущение ведёт к противоречию: ' + why0 + '.';
+      }
+    }
+    steps.push({ label: 'Этап ' + (idx++), hl: [], text: t0 });
+  }
+  steps.push({ label: 'Этап ' + (idx++), hl: [pr.P1, pr.P2],
+    text: 'Присмотритесь к этой паре клеток ' + pos(pr.P1) + ' и ' + pos(pr.P2) + ': числа ' + pr.A + ' и ' + pr.B + ' могут встать только в них — во всех остальных клетках эти числа уже исключены.' });
+  if(pr.pl){
+    steps.push({ label: 'Этап ' + (idx++), hl: [pr.pl.k],
+      text: 'Числа ' + pr.A + ' и ' + pr.B + ' обязаны стоять конём от числа ' + pr.pl.m + ' в клетке ' + pos(pr.pl.k) + '. Свободные конные соседи этой клетки: ' + pr.pl.cells.map(pos).join(', ') + '.' });
+  }
+  var kills = pr.kills || [];
+  if(pr.pl){ /* P62-6: с плацдармом отсекаем только лишних соседей, остальное покрывает этап плацдарма */
+    var plSet = {}, pi; for(pi = 0; pi < pr.pl.cells.length; pi++) plSet[pr.pl.cells[pi]] = 1;
+    kills = kills.filter(function(x){ return plSet[x.k]; });
+  }
+  for(i = 0; i < kills.length; i += 5){
+    var chunk = kills.slice(i, i + 5), t = pr.pl ? 'Осталось отсечь лишние клетки из списка соседей:' : 'Проверим оставшиеся клетки доски:'; /* P62-6 */
+    for(j = 0; j < chunk.length; j++){
+      t += '\nКлетка ' + pos(chunk[j].k) + ':\n— число ' + pr.A + ': ' + detPairChainText(chunk[j].a, C) + '\n— число ' + pr.B + ': ' + detPairChainText(chunk[j].b, C); /* P62-28 */
+    }
+    steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl(chunk.map(function(x){ return x.k; }).concat.apply([], chunk.map(function(x){ return detChainHl(x.a).concat(detChainHl(x.b)); }))), text: t }); /* P62-28 */
+  }
+  var t3, twinC, blocked;
+  if(pr.star){ /* P62-11: звёздная пара — число вытеснено резервацией клеток пары */
+    twinC = DET_ENGINE.cellsForNum({ R: D.R, C: C, live: D.liveMask, known: known, n: st.n }); /* P62-14 */
+    blocked = twinC.filter(function(x){ return x === pr.P1 || x === pr.P2; });
+  }
+  if(pr.star){
+    /* P62-14: полный маршрут сужения кандидатов числа st.n */
+    var drvL = st.drvPair || [], di, dp;
+    var seenPl = {};
+    if(pr.pl) seenPl[pr.pl.k] = 1;
+    for(di = 0; di < drvL.length; di++){ /* P62-14a: плацдармы прочих звёздных пар */
+      dp = pairsAll[drvL[di]];
+      if(!dp || dp === pr || !dp.pl || seenPl[dp.pl.k]) continue;
+      seenPl[dp.pl.k] = 1;
+      steps.push({ label: 'Этап ' + (idx++), hl: [dp.P1, dp.P2], /* P62-17: подсветка — сама пара, не источник */
+        text: 'Присмотритесь к паре клеток ' + pos(dp.P1) + ' и ' + pos(dp.P2) + ': числа ' + dp.A + ' и ' + dp.B + ' обязаны стоять конём от числа ' + dp.pl.m + ' в клетке ' + pos(dp.pl.k) + ', а у этого числа свободных конных соседей ровно два — ' + dp.pl.cells.map(pos).join(' и ') + '. Эти клетки уйдут числам ' + dp.A + ' и ' + dp.B + '.' });
+    }
+    var kns = [], ki; /* P62-30: источники считаем до R8; перечень — полный, отсечения объявляем этапами */
+    if(st.n > 1){ ki = known.indexOf(st.n - 1); if(ki >= 0) kns.push({ n: st.n - 1, k: ki }); }
+    if(st.n < D.R * D.C){ ki = known.indexOf(st.n + 1); if(ki >= 0) kns.push({ n: st.n + 1, k: ki }); }
+    var fullC = kns.length ? detP6230full(kns, D.liveMask, known, D.R, C) : [];
+    if(kns.length && fullC.length > 1){ /* P62-30: перечень кандидатов — без молчаливых сужений */
+      var srcTxt = kns.map(function(x){ return 'числа ' + x.n + ' в клетке ' + pos(x.k); }).join(' и ');
+      steps.push({ label: 'Этап ' + (idx++), hl: fullC.slice(), /* P62-17: подсветка — кандидаты, не источники */
+        text: 'Число ' + st.n + ' обязано стоять конём от ' + srcTxt + '; кандидаты: ' + fullC.map(pos).join(', ') + '.' });
+      for(var xi = 0; xi < fullC.length; xi++){ /* P62-30: каждый отсечённый — отдельный этап с видимой причиной */
+        if(twinC.indexOf(fullC[xi]) >= 0) continue;
+        steps.push({ label: 'Этап ' + (idx++), hl: [fullC[xi]],
+          text: detP6230why(fullC[xi], st.n, kns, known, D.R, C) });
+      }
+    }
+    var adjP = null;
+    var r8done = false; /* P62-12: был ли уже этап R8-отсечения */
+    for(di = 0; di < drvL.length; di++){ /* P62-14b: R8-отсечение — непарный сосед заперт парой */
+      dp = pairsAll[drvL[di]];
+      if(dp && (dp.A === st.n - 1 || dp.A === st.n + 1 || dp.B === st.n - 1 || dp.B === st.n + 1)){ adjP = dp; break; }
+    }
+    if(adjP && twinC){
+      var ai2, survivors = [], deads = [];
+      var kb = function(a, b){ var dr = Math.floor(a / C) - Math.floor(b / C), dc = (a % C) - (b % C); return (Math.abs(dr) === 2 && Math.abs(dc) === 1) || (Math.abs(dr) === 1 && Math.abs(dc) === 2); }; /* P62-14: конная дистанция */
+      for(ai2 = 0; ai2 < twinC.length; ai2++){
+        if(kb(twinC[ai2], adjP.P1) || kb(twinC[ai2], adjP.P2)) survivors.push(twinC[ai2]); else deads.push(twinC[ai2]);
+      }
+      if(deads.length && survivors.length){
+        var mNum = (adjP.A === st.n - 1 || adjP.A === st.n + 1) ? adjP.A : adjP.B;
+        steps.push({ label: 'Этап ' + (idx++), hl: survivors, /* P62-17: подсветка — только выжившие кандидаты */
+          text: 'Число ' + st.n + ' обязано стоять конём от числа ' + mNum + ' — а оно может встать только в ' + pos(adjP.P1) + ' или ' + pos(adjP.P2) + ' (пара чисел ' + adjP.A + ' и ' + adjP.B + '). Конём соседние хотя бы с одним из этих мест: ' + survivors.map(pos).join(', ') + '. Остальные — ' + deads.map(pos).join(', ') + ' — не соседние ни с одной из них — отпадают.' });
+        twinC = survivors;
+        r8done = true;
+      }
+    }
+    var blk2 = []; /* P62-14c: резервация клеток пар */
+    for(di = 0; di < (twinC || []).length; di++){
+      for(var ei = 0; ei < drvL.length; ei++){
+        dp = pairsAll[drvL[ei]];
+        if(dp && (twinC[di] === dp.P1 || twinC[di] === dp.P2)){ blk2.push(twinC[di]); break; }
+      }
+    }
+    var tb = '';
+    if(blk2.length){
+      var plInfo = '';
+      for(di = 0; di < drvL.length; di++){
+        dp = pairsAll[drvL[di]];
+        if(dp && dp.pl && dp.pl.cells.indexOf(blk2[0]) >= 0){ plInfo = 'обоим нужен конный сосед, а у числа ' + dp.pl.m + ' в клетке ' + pos(dp.pl.k) + ' свободных конных соседей ровно два'; break; }
+      }
+      tb = (blk2.length > 1 ? 'Клетки ' : 'Клетка ') + blk2.map(pos).join(', ') + (blk2.length > 1 ? ' заняты ' : ' занята ') + 'парой: числа ' + pr.A + ' и ' + pr.B + ' обязаны встать в ' + pos(pr.P1) + ' и ' + pos(pr.P2) + (plInfo ? ' — ' + plInfo : '') + '. ';
+    }
+    t3 = tb + 'Единственное оставшееся место для числа ' + st.n + ' — ' + pos(st.k) + '.';
+  } else { /* P62-27: честный маршрут сужения — перечень кандидатов, резервация, опровержения; фиктивный шаблон удалён */
+    var twinC27 = DET_ENGINE.cellsForNum({ R: D.R, C: C, live: D.liveMask, known: known, n: st.n });
+    var blk27 = [], e27, d27;
+    for(d27 = 0; d27 < pairsAll.length; d27++){
+      dp = pairsAll[d27];
+      if(!dp) continue;
+      for(e27 = 0; e27 < twinC27.length; e27++){
+        if(twinC27[e27] === dp.P1 || twinC27[e27] === dp.P2){ if(blk27.indexOf(twinC27[e27]) < 0) blk27.push(twinC27[e27]); break; }
+      }
+    }
+    var rem27 = [], e27b;
+    for(e27b = 0; e27b < twinC27.length; e27b++) if(blk27.indexOf(twinC27[e27b]) < 0) rem27.push(twinC27[e27b]);
+    var kns27 = [], k27; /* P62-30: источники — до построения перечня */
+    if(st.n > 1){ k27 = known.indexOf(st.n - 1); if(k27 >= 0) kns27.push({ n: st.n - 1, k: k27 }); }
+    if(st.n < D.R * D.C){ k27 = known.indexOf(st.n + 1); if(k27 >= 0) kns27.push({ n: st.n + 1, k: k27 }); }
+    var fullC27 = kns27.length ? detP6230full(kns27, D.liveMask, known, D.R, C) : twinC27.slice();
+    var intro27 = kns27.length ? ('Число ' + st.n + ' обязано стоять конём от ' + kns27.map(function(x){ return 'числа ' + x.n + ' в клетке ' + pos(x.k); }).join(' и ') + '; кандидаты: ' + fullC27.map(pos).join(', ') + '.') : ('Кандидаты числа ' + st.n + ': ' + twinC27.map(pos).join(', ') + '.');
+    steps.push({ label: 'Этап ' + (idx++), hl: fullC27.slice(), text: intro27 });
+    if(kns27.length){ /* P62-30: отсечённые — отдельными этапами с видимой причиной */
+      for(var xi27 = 0; xi27 < fullC27.length; xi27++){
+        if(twinC27.indexOf(fullC27[xi27]) >= 0) continue;
+        steps.push({ label: 'Этап ' + (idx++), hl: [fullC27[xi27]],
+          text: detP6230why(fullC27[xi27], st.n, kns27, known, D.R, C) });
+      }
+    }
+    if(blk27.length){
+      var plInfo27 = '';
+      for(var d27c = 0; d27c < pairsAll.length; d27c++){
+        dp = pairsAll[d27c];
+        if(dp && dp.pl && dp.pl.cells.indexOf(blk27[0]) >= 0){ plInfo27 = 'обоим нужен конный сосед, а у числа ' + dp.pl.m + ' в клетке ' + pos(dp.pl.k) + ' свободных конных соседей ровно два'; break; }
+      }
+      var ownTxt27 = blk27.map(function(bk27){ var dOwn; for(dOwn = 0; dOwn < pairsAll.length; dOwn++){ var pOwn = pairsAll[dOwn]; if(pOwn && (pOwn.P1 === bk27 || pOwn.P2 === bk27)) return 'клетка ' + pos(bk27) + ' занята парой: числа ' + pOwn.A + ' и ' + pOwn.B + ' обязаны встать в ' + pos(pOwn.P1) + ' и ' + pos(pOwn.P2) + (pOwn.pl ? ' — обоим нужен конный сосед, а у числа ' + pOwn.pl.m + ' в клетке ' + pos(pOwn.pl.k) + ' свободных конных соседей ровно два' : ''); } return 'клетка ' + pos(bk27) + ' зарезервирована парой'; });
+      steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl(blk27), text: ownTxt27.join('\n') + '.' }); /* P62-27a: текст этапа — по паре-владельцу клетки, а не по текущей паре pr */
+    }
+    var r27, rc27, other27 = [];
+    for(r27 = 0; r27 < rem27.length; r27++){
+      if(rem27[r27] === st.k) continue;
+      rc27 = DET_ENGINE.refuteCandidates({ R: D.R, C: C, live: D.liveMask, known: known, k: rem27[r27], cands: [st.n] });
+      if(rc27 && rc27.refuted.length === 1){
+        var ch27 = rc27.refuted[0].chain, mid27 = [], q27;
+        for(q27 = 0; q27 < ch27.length; q27++){
+          if(ch27[q27].type === 'R6c'){ mid27.push('противоречие: ' + ch27[q27].why); continue; }
+          var s27t = detStageTxtC(ch27[q27], C); /* P62-28 */
+          if(s27t) mid27.push(s27t);
+        }
+        steps.push({ label: 'Этап ' + (idx++), hl: detUniqHl([rem27[r27]].concat(detChainHl(ch27))), text: 'Проверим клетку ' + pos(rem27[r27]) + ': допустим, здесь ' + st.n + '. ' + mid27.join('; ') + '. Значит, числа ' + st.n + ' здесь нет.' }); /* P62-28 */
+      } else other27.push(rem27[r27]);
+    }
+    t3 = other27.length ? ('Число ' + st.n + ' — ' + pos(st.k) + ' (прочие кандидаты отсекаются этапами выше).') : ('Единственное оставшееся место для числа ' + st.n + ' — ' + pos(st.k) + '.');
+  }
+  steps.push({ label: 'Этап ' + (idx++), hl: blk2 && blk2.length ? detUniqHl(blk2) : [st.k], text: t3 }); /* P62-17: подсветка — резервированная клетка-причина */
+  steps.push({ label: 'Этап ' + (idx++), hl: [st.k], text: 'Следовательно, в клетку ' + pos(st.k) + ' ставим ' + st.n + '.' });
+  return steps;
+}
+function detP6231pairFor(h){ /* P62-31b: паровое опровержение — пара, содержащая число гипотезы */
+  var known = DET_ENGINE.knownFromGame();
+  var ph = DET_ENGINE.pairHints({ R: D.R, C: D.C, live: D.liveMask, known: known });
+  if(!ph || !ph.pairs) return null;
+  for(var i = 0; i < ph.pairs.length; i++){
+    var p = ph.pairs[i];
+    if(p.A !== h.n && p.B !== h.n) continue;
+    if(p.P1 === h.k || p.P2 === h.k) continue;
+    return p;
+  }
+  return null;
+}
+function detP6231pairRefStages(h, pr){ /* P62-31b: этапы парового опровержения — шаблоны парного канала */
+  var C = D.C;
+  function pos(k){ return '(' + (Math.floor(k / C) + 1) + ',' + (k % C + 1) + ')'; }
+  var steps = [], idx = 1;
+  steps.push({ label: 'Этап ' + (idx++), hl: [pr.P1, pr.P2],
+    text: 'Присмотритесь к этой паре клеток ' + pos(pr.P1) + ' и ' + pos(pr.P2) + ': числа ' + pr.A + ' и ' + pr.B + ' могут встать только в них — во всех остальных клетках эти числа уже исключены.' });
+  if(pr.pl){
+    steps.push({ label: 'Этап ' + (idx++), hl: [pr.pl.k],
+      text: 'Числа ' + pr.A + ' и ' + pr.B + ' обязаны стоять конём от числа ' + pr.pl.m + ' в клетке ' + pos(pr.pl.k) + '. Свободные конные соседи этой клетки: ' + pr.pl.cells.map(pos).join(', ') + '.' });
+  }
+  steps.push({ label: 'Этап ' + idx, hl: detUniqHl([h.k, pr.P1, pr.P2]),
+    text: 'Число ' + h.n + ' обязано занять одну из этих клеток — ' + pos(pr.P1) + ' или ' + pos(pr.P2) + ', а не ' + pos(h.k) + '.' });
+  return steps;
+}
+function detHintStart(){/* P62-18: forced-placement — число n, оба соседа которого уже стоят, а конные окрестности пересекаются в одной свободной клетке */
+function detForcedAll(known){
+  var R = D.R, C = D.C, res = [], n, i, k;
+  var KN = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+  function knOf(k){
+    var r = Math.floor(k / C), c = k % C, out = [];
+    for(i = 0; i < 8; i++){
+      var rr = r + KN[i][0], cc = c + KN[i][1];
+      if(rr >= 0 && rr < R && cc >= 0 && cc < C) out.push(rr * C + cc);
+    }
+    return out;
+  }
+  function placed(m){ for(k = 0; k < R * C; k++) if(known[k] === m) return k; return -1; }
+  for(n = 1; n <= R * C; n++){
+    if(known.indexOf(n) >= 0) continue; /* число уже стоит — не предлагаем */
+    var ka = n - 1 >= 1 ? placed(n - 1) : -1, kb = placed(n + 1);
+    if(ka < 0 || kb < 0) continue; /* оба соседа должны быть известны */
+    var la = knOf(ka), lb = knOf(kb), setB = {}, cross = [];
+    for(i = 0; i < la.length; i++) if(D.liveMask[la[i]] && !known[la[i]]) { if(knOf(kb).indexOf(la[i]) >= 0 && D.liveMask[lb.length ? lb[0] : 0] !== undefined) {} }
+    for(i = 0; i < lb.length; i++) if(D.liveMask[lb[i]] && !known[lb[i]]) setB[lb[i]] = 1;
+    for(i = 0; i < la.length; i++) if(D.liveMask[la[i]] && !known[la[i]] && setB[la[i]]) cross.push(la[i]);
+    if(cross.length === 1) res.push({ n: n, k: cross[0], srcA: ka, srcB: kb });
+  }
+  return res;
+}
+function detForcedSteps(fc){ /* P62-18: 2 этапа — интро и обоснование с полными списками; подсветка — цель и оба источника */
+  var C = D.C, steps = [], i;
+  function pos(k){ return '(' + (Math.floor(k / C) + 1) + ',' + (k % C + 1) + ')'; }
+  var known = DET_ENGINE.knownFromGame();
+  var KN = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+  function knOf(k){
+    var r = Math.floor(k / C), c = k % C, out = [];
+    for(i = 0; i < 8; i++){
+      var rr = r + KN[i][0], cc = c + KN[i][1];
+      if(rr >= 0 && rr < D.R && cc >= 0 && cc < C) out.push(rr * C + cc);
+    }
+    return out;
+  }
+  var la = knOf(fc.srcA).filter(function(x){ return D.liveMask[x] && !known[x]; });
+  var lb = knOf(fc.srcB).filter(function(x){ return D.liveMask[x] && !known[x]; });
+  steps.push({ label: 'Этап 0', hl: [fc.k],
+    text: 'Число ' + fc.n + ' встаёт однозначно: оно обязано стоять конём и от числа ' + (fc.n - 1) + ' в ' + pos(fc.srcA) + ', и от числа ' + (fc.n + 1) + ' в ' + pos(fc.srcB) + '.' });
+  steps.push({ label: 'Этап 1', hl: [fc.k, fc.srcA, fc.srcB],
+    text: 'Конём от числа ' + (fc.n - 1) + ' подходят ' + la.map(pos).join(', ') + '; конём от числа ' + (fc.n + 1) + ' — ' + lb.map(pos).join(', ') + '. Общее место только одно — ' + pos(fc.k) + '. Ставим ' + fc.n + ' в ' + pos(fc.k) + '.' });
+  return steps;
+}
+
   if(!D.active || D.won) return;
   if(D.detHint && D.detHint.active){ detHintNext(); return; }
   var known = DET_ENGINE.knownFromGame();
+  /* P62-31: гейт — пока есть неопроверженные ложные гипотезы, живые маршруты запрещены */
+  var fh31 = DET_ENGINE.falseHypos({ R: D.R, C: D.C, live: D.liveMask, known: known, hypos: D.hypos });
+  /* P62-31b: перечень ложных гипотез — по фактам доски, вычитания опровергнутых нет */
+  if(fh31.length){
+    /* P62-31c: прогрессия опровержений привязана к факту гипотезы на доске — сняли гипотезу, история сброшена */
+    var ck31, p31c, k31c, n31c;
+    if(D.detRef31tags){ for(ck31 in D.detRef31tags){ p31c = ck31.split('#'); k31c = +p31c[0]; n31c = +p31c[1]; if(D.hypos[k31c] !== n31c){ delete D.detRef31tags[ck31]; if(D.detRef31dead) delete D.detRef31dead[ck31]; } } }
+    if(D.detRef31dead){ for(ck31 in D.detRef31dead){ p31c = ck31.split('#'); if(D.hypos[+p31c[0]] !== +p31c[1]) delete D.detRef31dead[ck31]; } }
+    var dead31b = D.detRef31dead || (D.detRef31dead = {});
+    var h31 = null, q31;
+    for(q31 = 0; q31 < fh31.length; q31++) if(!dead31b[fh31[q31].k + '#' + fh31[q31].n]){ h31 = fh31[q31]; break; } /* P62-31b: первая не исчерпанная */
+    if(!h31){
+      var d31r = Math.floor(fh31[0].k / D.C), d31c = fh31[0].k % D.C;
+      /* P62-31c: панель не гасится — статусный этап показывается в панели, кнопки живы */
+      var s31d = [{ label: 'Этап 0', hl: [fh31[0].k], text: 'Опровержения гипотезы «число ' + fh31[0].n + ' в клетке (' + (d31r + 1) + ',' + (d31c + 1) + ')» исчерпаны — уберите её вручную. Пока гипотеза на доске, подсказки по живым клеткам закрыты.' }];
+      D.detHint = { active: true, steps: s31d, idx: -1, kind: 'refute-dead', closed: true }; /* P62-31e: финальный маршрут */
+      el('det-hint-panel').style.display = 'flex';
+      detHintShow(0);
+      return;
+    }
+    var hr31 = Math.floor(h31.k / D.C), hc31 = h31.k % D.C;
+    /* P62-31g: выбор опровержения по приоритету, как у живых подсказок — самое простое из доступных: прямое > паровое > цепное. Один прогон — одно опровержение; повторный вызов подсказки проигрывает маршрут заново, побитово равный первому. */
+    var key31 = h31.k + '#' + h31.n;
+    var s31 = [{ label: 'Этап 0', hl: [], text: detP6231fhText(fh31, D.C) }];
+    var tag31 = '';
+    if(h31.text){
+      s31.push({ label: 'Этап 1', hl: [h31.k], text: 'Проверим клетку (' + (hr31 + 1) + ',' + (hc31 + 1) + '): допустим, здесь ' + h31.n + '. ' + h31.text + ' Значит, числа ' + h31.n + ' в клетке (' + (hr31 + 1) + ',' + (hc31 + 1) + ') нет.' }); /* P62-31a */
+      tag31 = 'direct';
+    } else {
+      var pr31 = detP6231pairFor(h31);
+      if(pr31){ s31 = s31.concat(detP6231pairRefStages(h31, pr31)); tag31 = 'pair'; } /* P62-31b */
+      else {
+        var ch31 = null;
+        if(h31.stages && h31.stages.length) ch31 = h31.stages;
+        else {
+          /* P62-31c: у direct-гипотез stages из falseHypos пусты — цепь строится заново через refuteCandidates */
+          var rr31 = DET_ENGINE.refuteCandidates({ R: D.R, C: D.C, live: D.liveMask, known: known, k: h31.k, cands: [h31.n] });
+          if(rr31 && rr31.refuted.length) ch31 = rr31.refuted[0].chain;
+        }
+        if(ch31){
+          var rs31 = detP6231refuteStages({ k: h31.k, n: h31.n, stages: ch31 });
+          if(rs31){ s31 = s31.concat(rs31); tag31 = 'chain'; }
+        }
+      }
+    }
+    if(tag31){
+      var end31 = 'Значит, числа ' + h31.n + ' в клетке (' + (hr31 + 1) + ',' + (hc31 + 1) + ') нет.';
+      var nrm31e = function(t){ return t.split('в клетке (').join('в ('); }; /* P62-31e: «в клетке (» и «в (» — одна формулировка */
+      var finTxt = nrm31e(s31[s31.length - 1].text).indexOf(nrm31e(end31)) >= 0 ? 'Уберите эту гипотезу — пока на доске есть ложные гипотезы, подсказки по живым клеткам закрыты.' : end31 + ' Уберите эту гипотезу — пока на доске есть ложные гипотезы, подсказки по живым клеткам закрыты.'; /* P62-31b: без дубля вывода; P62-31e: сверка по нормализации */
+      var hasV31 = h31.stages && h31.stages.some(function(q){ return q.type === 'V'; });
+      /* P62-31g: Этап 0 всегда в маршруте — повторный прогон побитово равен первому; нумерация без смещения */
+      if(!hasV31) s31.push({ label: 'Этап ' + s31.length, hl: [h31.k], text: finTxt });
+    } else {
+      /* P62-31g: dead-ветка — не построено ни одного опровержения (P62-31d); ступень «уже показаны» убрана */
+      s31.push({ label: 'Этап 1', hl: [h31.k], text: 'Дедукция не верна: логического опровержения гипотезы «число ' + h31.n + ' в клетке (' + (hr31 + 1) + ',' + (hc31 + 1) + ')» построить не удалось. Уберите её вручную — пока на доске есть ложные гипотезы, подсказки по живым клеткам закрыты.' });
+      dead31b[key31] = 1;
+    }
+    D.detHint = { active: true, steps: s31, idx: -1, kind: 'refute', closed: true }; /* P62-31g: один прогон — один маршрут, «Следующая» после финала не перезапускает */
+    el('det-hint-panel').style.display = 'flex';
+    var bh31 = el('btn-hint'); if(bh31) bh31.style.display = 'none';
+    detHintShow(0);
+    return;
+  }
   var f = DET_ENGINE.find({ R: D.R, C: D.C, live: D.liveMask, known: known, maxDepth: 5 });
-  if(f.dead){ setStatus('Дедукция пока не находит однозначного хода.', 'warn'); return; }
-  var steps = detHintSteps(f.cells[0].k);
-  if(!steps){ setStatus('Подсказку построить не удалось.', 'warn'); return; }
-  D.detHint = { active: true, cell: f.cells[0].k, steps: steps, idx: 0 };
+  var fForced = detForcedAll(known), fBest = null; /* P62-23: forced — видимая дедукция, конкурирует в единой шкале */
+  if(fForced.length){
+    fForced.sort(function(a, b){ return a.n - b.n; });
+    var fsteps = detForcedSteps(fForced[0]);
+    fBest = { cost: 2, k: fForced[0].k, steps: fsteps, kind: 'direct' }; /* P62-23: цена — этапы вывода */
+  }
+
+  /* P62-10: единая шкала — оба канала конкурируют по числу этапов объяснения, тай-брейк — порядок доски */
+  var best = null, bestP = null, ci, si;
+  if(!f.dead){
+    for(ci = 0; ci < f.cells.length; ci++){
+      var st2 = detHintSteps(f.cells[ci].k);
+      if(!st2) continue;
+      var cost2 = st2.length; /* P62-25: единая цена — этапы вывода */
+      if(!best || cost2 < best.cost || (cost2 === best.cost && st2.kind === 'direct' && best.kind !== 'direct') || (cost2 === best.cost && st2.kind === best.kind && f.cells[ci].k < best.k)) best = { cost: cost2, k: f.cells[ci].k, steps: st2, kind: st2.kind || 'direct' };
+      if(best.cost <= 2) break; /* P62-25: минимум — 2 этапа (forced или прямой шаг) */
+    }
+  }
+  var ph = DET_ENGINE.pairHints({ R: D.R, C: D.C, live: D.liveMask, known: known });
+  if(ph && ph.steps.length){
+    for(si = 0; si < ph.steps.length; si++){
+      var pst = detPairSteps(ph.pairs[ph.steps[si].pairIdx], ph.steps[si], ph.pairs); /* P62-14 */
+      if(!pst) continue;
+      var pcost = pst.length;
+      if(!bestP || pcost < bestP.cost || (pcost === bestP.cost && ph.steps[si].k < bestP.k)) bestP = { cost: pcost, k: ph.steps[si].k, steps: pst };
+    }
+  }
+  var pick, isPair = false;
+  function kindCls(x){ return x === 'pair' ? 2 : (x === 'direct' ? 1 : 0); } /* P62-23: парные > прямые > опровержения */
+  var cands3 = [];
+  if(best) cands3.push(best);
+  if(bestP) cands3.push({ cost: bestP.cost, k: bestP.k, steps: bestP.steps, kind: 'pair' });
+  if(fBest) cands3.push(fBest);
+  cands3.sort(function(a, b){ return a.cost - b.cost || kindCls(b.kind) - kindCls(a.kind) || a.k - b.k; }); /* P62-23: единая шкала */
+  if(cands3.length){ pick = cands3[0]; isPair = pick.kind === 'pair'; }
+  if(!pick){ setStatus('Дедукция пока не находит однозначного хода.', 'warn'); return; }
+  D.detHint = { active: true, cell: pick.k, steps: pick.steps, idx: 0, pair: isPair };
   el('det-hint-panel').style.display = 'flex';
-  var bh = el('btn-hint'); if(bh) bh.style.display = 'none'; /* P61-12 */
+  var bh0 = el('btn-hint'); if(bh0) bh0.style.display = 'none'; /* P61-12 */
   detHintShow(0);
 }
 function detHintShow(i){
   var H = D.detHint; if(!H || !H.steps[i]) return;
   H.idx = i;
+  var pv29 = el('det-hint-prev'); /* P62-29: «Предыдущая» — disabled на Этапе 0, активна далее и на финале */
+  if(pv29) pv29.disabled = (i === 0);
   el('det-hint-text').textContent = H.steps[i].label + '. ' + H.steps[i].text;
   detHintRepaint(H.steps[i].hl);
+  var nx31e = el('det-hint-next'); /* P62-31e: финал маршрута — статус «Подсказка исчерпана», «Следующая» скрыта */
+  if(nx31e){
+    /* P62-31g: финал любого маршрута — «Подсказка исчерпана», «Следующая» скрыта; повторное ознакомление — через «Подсказку» после «Продолжать самостоятельно» */
+    if(i === H.steps.length - 1){ nx31e.style.display = 'none'; setStatus('Подсказка исчерпана', 'warn'); }
+    else nx31e.style.display = '';
+  }
 }
 function detHintNext(){
   var H = D.detHint; if(!H) return;
   if(H.idx + 1 < H.steps.length) detHintShow(H.idx + 1);
-  else setStatus('Подсказка исчерпана — ставьте число.', 'ok');
+  else if(H.closed){ /* P62-31e: финальный маршрут пройден — не перезапускаем (защита от рекурсии); статус и скрытие кнопки уже сделаны в detHintShow */ }
+  else { D.detHint = null; detHintStart(); if(!D.detHint){ var pn31n = el('det-hint-panel'); if(pn31n) pn31n.style.display = 'none'; detHintRepaint(null); } } /* P62-31b: маршрута нет — панель гасится, статус уже показан; P62-31e: живой маршрут после скрытия «Следующей» через UI сюда не попадает */
+}
+function detHintPrev(){ /* P62-29: перелистывание назад внутри прогона — без отмены ходов и снятия гипотез */
+  var H = D.detHint; if(!H) return;
+  if(H.idx > 0) detHintShow(H.idx - 1);
 }
 function detHintContinue(){ detHintStop(); } /* P61-7: панель гасится, игрок продолжает сам */
 function detHintStop(){
-  D.detHint = null;
+  D.detHint = null; D.detRef31 = null; /* P62-31; P62-31b: прогрессия тегов сохраняется между вызовами */
   var pn = el('det-hint-panel'); if(pn) pn.style.display = 'none';
   detHintRepaint(null);
-  var bh = el('btn-hint'); if(bh) bh.style.display = ''; /* P61-12 */
+  var bh1 = el('btn-hint'); if(bh1) bh1.style.display = ''; /* P61-12 */
+  setStatus('', ''); /* P62-18: «Подсказка исчерпана» гасится при «Продолжать самостоятельно» */
 }
 function detHintRepaint(hl){
   if(typeof document === 'undefined') return;
@@ -1959,7 +3057,7 @@ function detCellClick(k){
   }
   if(!D.liveMask[k]) return;
   for(var a of D.anchors) if(a.k === k) return;
-  if(D.hypos[k] !== undefined){ delete D.hypos[k]; detClosePicker(); render(); return; }
+  if(D.hypos[k] !== undefined){ detP6231forget(k, D.hypos[k]); delete D.hypos[k]; detClosePicker(); render(); return; } /* P62-31d */
   D.pickCell = k;
   D.pickSnapshot = (D.notes[k] ? D.notes[k].slice() : []);
   D.pickSnapshotX = (D.notesX[k] ? D.notesX[k].slice() : []); /* P59A */
@@ -2189,6 +3287,7 @@ function initUI(){
     el('btn-sab').addEventListener('click', qSabModeToggle); /* P58G */
   var bhUI = el('btn-hint'); if(bhUI) bhUI.addEventListener('click', function(){ if(D.active) detHintStart(); else qHintStart(); }); /* P61-8 */
   var dhUI = el('det-hint-next'); if(dhUI) dhUI.addEventListener('click', detHintNext); /* P61-8 */
+  var dpUI = el('det-hint-prev'); if(dpUI) dpUI.addEventListener('click', detHintPrev); /* P62-29 */
   var dcUI = el('det-hint-cont'); if(dcUI) dcUI.addEventListener('click', detHintContinue); /* P61-8 */
   var hnUI = el('hint-next'); if(hnUI) hnUI.addEventListener('click', qHintNext); /* P58J */
   var hcUI = el('hint-cont'); if(hcUI) hcUI.addEventListener('click', qHintContinue); /* P58J */
@@ -4715,8 +5814,7 @@ function bpSyncUI() {
     el('btn-degrees').classList.toggle('active', S.degrees);
     el('btn-second').classList.toggle('active', S.second);
     el('btn-lens').style.display = 'none'; el('btn-clear').style.display = 'none';
-    el('btn-dash').style.display = 'none';
-    el('btn-hint').style.display = 'none'; /* P61-12 */
+    el('btn-dash').style.display = 'none'; el('btn-hint').style.display = 'none'; /* P61-12 */
     el('diff-panel').style.display = 'none';
     el('num-picker').style.display = 'none';
     el('weather-level').parentNode.style.display = '';
