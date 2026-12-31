@@ -2285,9 +2285,9 @@ function detP6224R6aP(n, k, pairAB, excluded, R, C, live, known){
   return t;
 }
 function detP6224pairSteps(k, R, C, live, known){
-  var ph = DET_ENGINE.pairHints({ R: R, C: C, live: live, known: known });
+  var ph = detCacheGet('ph', function(){ return DET_ENGINE.pairHints({ R: R, C: C, live: live, known: known }); });
   if(!ph || !ph.pairs.length) return null;
-  var ex = DET_ENGINE.candExplain({ R: R, C: C, live: live, known: known, k: k });
+  var ex = detCacheGet('ex#' + k, function(){ return DET_ENGINE.candExplain({ R: R, C: C, live: live, known: known, k: k }); });
   var prs = [], i;
   for(i = 0; i < ph.pairs.length; i++){
     var p = ph.pairs[i];
@@ -2302,10 +2302,10 @@ function detP6224pairSteps(k, R, C, live, known){
   var ri, rA, rB, pick = null;
   for(ri = 0; ri < prs.length && !pick; ri++){
     var p2 = prs[ri].pair;
-    rA = DET_ENGINE.refuteCandidates({ R: R, C: C, live: live, known: known, k: k, cands: [p2.A] });
+    rA = detCacheGet('ref#' + k + '#' + p2.A, function(){ return DET_ENGINE.refuteCandidates({ R: R, C: C, live: live, known: known, k: k, cands: [p2.A] }); });
     if(rA.refuted.length === 1) pick = { pair: p2, n: p2.A, ch: rA.refuted[0].chain, cands: rA.refuted[0].cands, mate: p2.B };
     else {
-      rB = DET_ENGINE.refuteCandidates({ R: R, C: C, live: live, known: known, k: k, cands: [p2.B] });
+      rB = detCacheGet('ref#' + k + '#' + p2.B, function(){ return DET_ENGINE.refuteCandidates({ R: R, C: C, live: live, known: known, k: k, cands: [p2.B] }); });
       if(rB.refuted.length === 1) pick = { pair: p2, n: p2.B, ch: rB.refuted[0].chain, cands: rB.refuted[0].cands, mate: p2.A };
     }
   }
@@ -2357,7 +2357,7 @@ function detP6231fhText(fh, C){ /* P62-31f: перечень — только о
   return t;
 }
 function detP6231refuteStages(h){ /* P62-31: цепь опровержения ложной гипотезы -> этапы показа (машина P62-19) */
-  var R = D.R, C = D.C, live = D.liveMask, known = DET_ENGINE.knownFromGame();
+  var R = D.R, C = D.C, live = D.liveMask, known = detCacheGet('kn', function(){ return DET_ENGINE.knownFromGame(); });
   var steps = [], idx = 0, labM = {}, k = h.k, n = h.n, i;
   for(i = 0; i < h.stages.length; i++){
     var st = h.stages[i];
@@ -2395,11 +2395,11 @@ function detP6231refuteStages(h){ /* P62-31: цепь опровержения �
    Далее: отсевы по одному кандидату за «Следующую». Финал: вывод V. */
 function detHintSteps(k){
   var R = D.R, C = D.C, live = D.liveMask; /* P62-20 */
-  var known = DET_ENGINE.knownFromGame();
+  var known = detCacheGet('kn', function(){ return DET_ENGINE.knownFromGame(); });
   var steps = [];
   var r0 = Math.floor(k / C), c0 = k % C;
   var idx = 0;
-  var fh = DET_ENGINE.falseHypos({ R: D.R, C: C, live: live, known: known, hypos: D.hypos });
+  var fh = detCacheGet('fh', function(){ return DET_ENGINE.falseHypos({ R: D.R, C: C, live: live, known: known, hypos: D.hypos }); });
   /* P62-31b: перечень ложных гипотез — по фактам доски, без вычитания опровергнутых */
   if(fh.length){
     var t0 = 'Ложные гипотезы на доске:';
@@ -2417,7 +2417,7 @@ function detHintSteps(k){
     idx = 1;
   }
   steps.push({ label: 'Этап ' + (idx++), hl: [k], text: 'Присмотритесь к клетке (' + (r0 + 1) + ',' + (c0 + 1) + ').' });
-  var proof = DET_ENGINE.findProofFor({ R: D.R, C: C, live: live, known: known, k: k }); /* P62-8 */
+  var proof = detCacheGet('proof#' + k, function(){ return DET_ENGINE.findProofFor({ R: D.R, C: C, live: live, known: known, k: k }); }); /* P62-8 */
   if(!proof) return null;
   if(proof.mode === 'direct'){
     var sj = detShortJust(k, proof.num, known, D.R, C, live);
@@ -2433,10 +2433,10 @@ function detHintSteps(k){
     steps.kind = 'refute'; steps.benefit = steps.length; /* P62-25: единая цена — этапы вывода; правило сильнейшей причины сохранено */
     return steps;
   }
-  var ex = DET_ENGINE.candExplain({ R: D.R, C: C, live: live, known: known, k: k }); /* P62-24 */
+  var ex = detCacheGet('ex#' + k, function(){ return DET_ENGINE.candExplain({ R: D.R, C: C, live: live, known: known, k: k }); }); /* P62-24 */
   steps.push({ label: 'Этап ' + (idx++), hl: [k], text: detCandText(ex, { R: D.R, C: C, k: k, known: known }) }); /* P62-13 */
   if(proof.mode === 'direct'){ /* P62-9: отсечения кандидатов показываются перед выводом */
-    var ref9 = DET_ENGINE.refuteCandidates({ R: D.R, C: C, live: live, known: known, k: k, cands: ex.cands });
+    var ref9 = detCacheGet('ref#' + k + '#' + ex.cands.join(','), function(){ return DET_ENGINE.refuteCandidates({ R: D.R, C: C, live: live, known: known, k: k, cands: ex.cands }); });
     if(ref9.alive.length === 1 && ref9.alive[0].n === proof.num && ref9.refuted.length === ex.cands.length - 1){ /* P62-9b: жив остаётся только доказанный номер */
       for(var q9 = 0; q9 < ref9.refuted.length; q9++){
         var ch9 = ref9.refuted[q9].chain, lab9 = {}; /* P62-23: карта «клетка -> номер этапа» */
@@ -2671,8 +2671,8 @@ function detPairSteps(pr, st, pairsAll){ /* P62-14: pairsAll — все пары
   var C = D.C, steps = [], idx = 0, i, j;
   if(!pairsAll) pairsAll = [pr]; /* P62-14 */
   function pos(k){ return '(' + (Math.floor(k / C) + 1) + ',' + (k % C + 1) + ')'; }
-  var known = DET_ENGINE.knownFromGame();
-  var fh = DET_ENGINE.falseHypos({ R: D.R, C: C, live: D.liveMask, known: known, hypos: D.hypos });
+  var known = detCacheGet('kn', function(){ return DET_ENGINE.knownFromGame(); });
+  var fh = detCacheGet('fh', function(){ return DET_ENGINE.falseHypos({ R: D.R, C: C, live: D.liveMask, known: known, hypos: D.hypos }); });
   /* P62-31b: перечень ложных гипотез — по фактам доски, без вычитания опровергнутых */
   if(fh.length){
     var t0 = 'Ложные гипотезы на доске:';
@@ -2811,7 +2811,7 @@ function detPairSteps(pr, st, pairsAll){ /* P62-14: pairsAll — все пары
     var r27, rc27, other27 = [];
     for(r27 = 0; r27 < rem27.length; r27++){
       if(rem27[r27] === st.k) continue;
-      rc27 = DET_ENGINE.refuteCandidates({ R: D.R, C: C, live: D.liveMask, known: known, k: rem27[r27], cands: [st.n] });
+      rc27 = detCacheGet('ref#' + rem27[r27] + '#' + st.n, function(){ return DET_ENGINE.refuteCandidates({ R: D.R, C: C, live: D.liveMask, known: known, k: rem27[r27], cands: [st.n] }); });
       if(rc27 && rc27.refuted.length === 1){
         var ch27 = rc27.refuted[0].chain, mid27 = [], q27;
         for(q27 = 0; q27 < ch27.length; q27++){
@@ -2829,8 +2829,8 @@ function detPairSteps(pr, st, pairsAll){ /* P62-14: pairsAll — все пары
   return steps;
 }
 function detP6231pairFor(h){ /* P62-31b: паровое опровержение — пара, содержащая число гипотезы */
-  var known = DET_ENGINE.knownFromGame();
-  var ph = DET_ENGINE.pairHints({ R: D.R, C: D.C, live: D.liveMask, known: known });
+  var known = detCacheGet('kn', function(){ return DET_ENGINE.knownFromGame(); });
+  var ph = detCacheGet('ph', function(){ return DET_ENGINE.pairHints({ R: D.R, C: D.C, live: D.liveMask, known: known }); });
   if(!ph || !ph.pairs) return null;
   for(var i = 0; i < ph.pairs.length; i++){
     var p = ph.pairs[i];
@@ -2854,6 +2854,13 @@ function detP6231pairRefStages(h, pr){ /* P62-31b: этапы парового �
     text: 'Число ' + h.n + ' обязано занять одну из этих клеток — ' + pos(pr.P1) + ' или ' + pos(pr.P2) + ', а не ' + pos(h.k) + '.' });
   return steps;
 }
+/* P62-35: кэш на нажатие — общие структуры подсказки считаются один раз за вызов detHintStart */
+var detCache = null;
+function detCacheGet(key, fn){
+  if(!detCache) return fn();
+  if(detCache[key] === undefined) detCache[key] = fn();
+  return detCache[key];
+}
 function detHintStart(){/* P62-18: forced-placement — число n, оба соседа которого уже стоят, а конные окрестности пересекаются в одной свободной клетке */
 function detForcedAll(known){
   var R = D.R, C = D.C, res = [], n, i, k;
@@ -2872,7 +2879,8 @@ function detForcedAll(known){
     var ka = n - 1 >= 1 ? placed(n - 1) : -1, kb = placed(n + 1);
     if(ka < 0 || kb < 0) continue; /* оба соседа должны быть известны */
     var la = knOf(ka), lb = knOf(kb), setB = {}, cross = [];
-    for(i = 0; i < la.length; i++) if(D.liveMask[la[i]] && !known[la[i]]) { if(knOf(kb).indexOf(la[i]) >= 0 && D.liveMask[lb.length ? lb[0] : 0] !== undefined) {} }
+    /* M-2 (рецензия): мёртвый цикл с пустым if-блоком удалён — результата не писал;
+       пересечение считается ниже через setB; knOf(kb) вычисляется один раз строкой выше */
     for(i = 0; i < lb.length; i++) if(D.liveMask[lb[i]] && !known[lb[i]]) setB[lb[i]] = 1;
     for(i = 0; i < la.length; i++) if(D.liveMask[la[i]] && !known[la[i]] && setB[la[i]]) cross.push(la[i]);
     if(cross.length === 1) res.push({ n: n, k: cross[0], srcA: ka, srcB: kb });
@@ -2882,7 +2890,7 @@ function detForcedAll(known){
 function detForcedSteps(fc){ /* P62-18: 2 этапа — интро и обоснование с полными списками; подсветка — цель и оба источника */
   var C = D.C, steps = [], i;
   function pos(k){ return '(' + (Math.floor(k / C) + 1) + ',' + (k % C + 1) + ')'; }
-  var known = DET_ENGINE.knownFromGame();
+  var known = detCacheGet('kn', function(){ return DET_ENGINE.knownFromGame(); });
   var KN = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
   function knOf(k){
     var r = Math.floor(k / C), c = k % C, out = [];
@@ -2903,9 +2911,10 @@ function detForcedSteps(fc){ /* P62-18: 2 этапа — интро и обос�
 
   if(!D.active || D.won) return;
   if(D.detHint && D.detHint.active){ detHintNext(); return; }
-  var known = DET_ENGINE.knownFromGame();
+  detCache = {}; /* P62-35: кэш на нажатие */
+  var known = detCacheGet('kn', function(){ return DET_ENGINE.knownFromGame(); });
   /* P62-31: гейт — пока есть неопроверженные ложные гипотезы, живые маршруты запрещены */
-  var fh31 = DET_ENGINE.falseHypos({ R: D.R, C: D.C, live: D.liveMask, known: known, hypos: D.hypos });
+  var fh31 = detCacheGet('fh', function(){ return DET_ENGINE.falseHypos({ R: D.R, C: D.C, live: D.liveMask, known: known, hypos: D.hypos }); });
   /* P62-31b: перечень ложных гипотез — по фактам доски, вычитания опровергнутых нет */
   if(fh31.length){
     /* P62-31c: прогрессия опровержений привязана к факту гипотезы на доске — сняли гипотезу, история сброшена */
@@ -2986,15 +2995,18 @@ function detForcedSteps(fc){ /* P62-18: 2 этапа — интро и обос�
       if(best.cost <= 2) break; /* P62-25: минимум — 2 этапа (forced или прямой шаг) */
     }
   }
-  var ph = DET_ENGINE.pairHints({ R: D.R, C: D.C, live: D.liveMask, known: known });
-  if(ph && ph.steps.length){
-    for(si = 0; si < ph.steps.length; si++){
-      var pst = detPairSteps(ph.pairs[ph.steps[si].pairIdx], ph.steps[si], ph.pairs); /* P62-14 */
-      if(!pst) continue;
-      var pcost = pst.length;
-      if(!bestP || pcost < bestP.cost || (pcost === bestP.cost && ph.steps[si].k < bestP.k)) bestP = { cost: pcost, k: ph.steps[si].k, steps: pst };
+  var ph = null;
+  if(!((best && best.cost <= 2) || (fBest && fBest.cost <= 2))){ /* P62-37: ленивость парного канала — дешёвый ответ ПРЯМОГО или ФОРС-канала (цена <= 2) исключает парный маршрут по инварианту цен */
+    ph = detCacheGet('ph', function(){ return DET_ENGINE.pairHints({ R: D.R, C: D.C, live: D.liveMask, known: known }); });
+    if(ph && ph.steps.length){
+      for(si = 0; si < ph.steps.length; si++){
+        var pst = detPairSteps(ph.pairs[ph.steps[si].pairIdx], ph.steps[si], ph.pairs); /* P62-14 */
+        if(!pst) continue;
+        var pcost = pst.length;
+        if(!bestP || pcost < bestP.cost || (pcost === bestP.cost && ph.steps[si].k < bestP.k)) bestP = { cost: pcost, k: ph.steps[si].k, steps: pst };
+      }
     }
-  }
+  } /* конец P62-37 */
   var pick, isPair = false;
   function kindCls(x){ return x === 'pair' ? 2 : (x === 'direct' ? 1 : 0); } /* P62-23: парные > прямые > опровержения */
   var cands3 = [];
@@ -3036,6 +3048,7 @@ function detHintPrev(){ /* P62-29: перелистывание назад вн�
 function detHintContinue(){ detHintStop(); } /* P61-7: панель гасится, игрок продолжает сам */
 function detHintStop(){
   D.detHint = null; D.detRef31 = null; /* P62-31; P62-31b: прогрессия тегов сохраняется между вызовами */
+  detCache = null; /* P62-35: кэш на нажатие */
   var pn = el('det-hint-panel'); if(pn) pn.style.display = 'none';
   detHintRepaint(null);
   var bh1 = el('btn-hint'); if(bh1) bh1.style.display = ''; /* P61-12 */
