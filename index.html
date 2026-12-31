@@ -2995,18 +2995,15 @@ function detForcedSteps(fc){ /* P62-18: 2 этапа — интро и обос�
       if(best.cost <= 2) break; /* P62-25: минимум — 2 этапа (forced или прямой шаг) */
     }
   }
-  var ph = null;
-  if(!((best && best.cost <= 2) || (fBest && fBest.cost <= 2))){ /* P62-37: ленивость парного канала — дешёвый ответ ПРЯМОГО или ФОРС-канала (цена <= 2) исключает парный маршрут по инварианту цен */
-    ph = detCacheGet('ph', function(){ return DET_ENGINE.pairHints({ R: D.R, C: D.C, live: D.liveMask, known: known }); });
-    if(ph && ph.steps.length){
-      for(si = 0; si < ph.steps.length; si++){
-        var pst = detPairSteps(ph.pairs[ph.steps[si].pairIdx], ph.steps[si], ph.pairs); /* P62-14 */
-        if(!pst) continue;
-        var pcost = pst.length;
-        if(!bestP || pcost < bestP.cost || (pcost === bestP.cost && ph.steps[si].k < bestP.k)) bestP = { cost: pcost, k: ph.steps[si].k, steps: pst };
-      }
+  var ph = detCacheGet('ph', function(){ return DET_ENGINE.pairHints({ R: D.R, C: D.C, live: D.liveMask, known: known }); });
+  if(ph && ph.steps.length){
+    for(si = 0; si < ph.steps.length; si++){
+      var pst = detPairSteps(ph.pairs[ph.steps[si].pairIdx], ph.steps[si], ph.pairs); /* P62-14 */
+      if(!pst) continue;
+      var pcost = pst.length;
+      if(!bestP || pcost < bestP.cost || (pcost === bestP.cost && ph.steps[si].k < bestP.k)) bestP = { cost: pcost, k: ph.steps[si].k, steps: pst };
     }
-  } /* конец P62-37 */
+  }
   var pick, isPair = false;
   function kindCls(x){ return x === 'pair' ? 2 : (x === 'direct' ? 1 : 0); } /* P62-23: парные > прямые > опровержения */
   var cands3 = [];
