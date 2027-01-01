@@ -2139,7 +2139,7 @@ function detP6233simple(k, R, C, known){
   var nbs = detP6223kni(k, R, C), N = R * C, i, t, n, cnt = 0, cand = 0;
   for(i = 0; i < nbs.length; i++) if(!known[nbs[i]]) return 0;
   for(n = 2; n < N; n++){
-    if(known[n]) continue;
+    if(known.indexOf(n) >= 0) continue; /* P62-42: число n на доске — прежняя проверка known[n] смотрела занятость КЛЕТКИ с номером n */
     var pa = known.indexOf(n - 1), pb = known.indexOf(n + 1);
     if(pa < 0 || pb < 0) continue;
     var hitA = false, hitB = false;
@@ -2148,12 +2148,24 @@ function detP6233simple(k, R, C, known){
   }
   return cnt === 1 ? cand : 0;
 }
+function detP6241realRefs(ex, w, known){ /* P62-41: все ссылки перечисления реальные — ни допущения, ни «вынужденно» */
+  var i, pm;
+  for(i = 0; i < ex.busy.length; i++){
+    pm = w.indexOf(ex.busy[i]);
+    if(pm < 0 || pm !== known.indexOf(ex.busy[i]) || known[pm] <= 0) return false;
+  }
+  for(i = 0; i < ex.notKn.length; i++){
+    pm = w.indexOf(ex.notKn[i].m);
+    if(pm < 0 || pm !== known.indexOf(ex.notKn[i].m) || known[pm] <= 0) return false;
+  }
+  return true;
+}
 function detP6219R2(st, R, C, live, known, world, hypK, hypN, lab){ /* P62-23: полный derivation R2/R3 — каждый иной кандидат с причиной */
   var w = world || known, kk = st.k;
   if(known[kk] > 0) return { fail: true };
   var ex = DET_ENGINE.candExplain({ R: R, C: C, live: live, known: w, k: kk });
   if(ex.cands.length !== 1 || ex.cands[0] !== st.n) return { fail: true }; /* P62-23: шаг не вынужден в видимом мире */
-  if(st.type === 'R3' && w === known && detP6233simple(kk, R, C, known) === st.n) return { skip: true }; /* P62-33: перечисление дублирует вывод — этап не показывается */
+  if(st.type === 'R3' && detP6233simple(kk, R, C, known) === st.n && detP6241realRefs(ex, w, known)) return { skip: true }; /* P62-33: перечисление дублирует вывод — этап не показывается; P62-41: и в цепном мире, если все ссылки реальные; P62-42: чинит классификатор простого случая */
   var parts = [], i, pm, t;
   if(st.type === 'R3'){
     var nbs = detP6223kni(kk, R, C), occs = [];
@@ -2979,20 +2991,24 @@ function detForcedSteps(fc){ /* P62-18: 2 этапа — интро и обос�
   var f = DET_ENGINE.find({ R: D.R, C: D.C, live: D.liveMask, known: known, maxDepth: 5 });
   var fForced = detForcedAll(known), fBest = null; /* P62-23: forced — видимая дедукция, конкурирует в единой шкале */
   if(fForced.length){
-    fForced.sort(function(a, b){ return a.n - b.n; });
+    fForced.sort(function(a, b){ return a.k - b.k; }); /* P62-39 (M-1): среди равных по шкале форсов (цена 2, вид один) тай-брейк — порядок доски, а не номер числа */
     var fsteps = detForcedSteps(fForced[0]);
-    fBest = { cost: 2, k: fForced[0].k, steps: fsteps, kind: 'direct' }; /* P62-23: цена — этапы вывода */
+    fBest = { cost: 2, k: fForced[0].k, steps: fsteps, kind: 'forced' }; /* P62-40 (H-2): форс — собственная категория; спецификация: форс простейший и приоритетный */
   }
 
   /* P62-10: единая шкала — оба канала конкурируют по числу этапов объяснения, тай-брейк — порядок доски */
+  /* P62-39 (M-1): выбор не зависит от порядка обхода — клетки прямого канала идут по возрастанию k,
+     выбор ведёт полный компаратор (цена -> вид -> порядок доски); ранний выход ниже сохранён только
+     как доказуемо точный оптимизатор: см. комментарий у break */
   var best = null, bestP = null, ci, si;
   if(!f.dead){
-    for(ci = 0; ci < f.cells.length; ci++){
-      var st2 = detHintSteps(f.cells[ci].k);
+    var cells39 = f.cells.slice().sort(function(a, b){ return a.k - b.k; }); /* P62-39 (M-1) */
+    for(ci = 0; ci < cells39.length; ci++){
+      var st2 = detHintSteps(cells39[ci].k);
       if(!st2) continue;
       var cost2 = st2.length; /* P62-25: единая цена — этапы вывода */
-      if(!best || cost2 < best.cost || (cost2 === best.cost && st2.kind === 'direct' && best.kind !== 'direct') || (cost2 === best.cost && st2.kind === best.kind && f.cells[ci].k < best.k)) best = { cost: cost2, k: f.cells[ci].k, steps: st2, kind: st2.kind || 'direct' };
-      if(best.cost <= 2) break; /* P62-25: минимум — 2 этапа (forced или прямой шаг) */
+      if(!best || cost2 < best.cost || (cost2 === best.cost && st2.kind === 'direct' && best.kind !== 'direct') || (cost2 === best.cost && st2.kind === best.kind && cells39[ci].k < best.k)) best = { cost: cost2, k: cells39[ci].k, steps: st2, kind: st2.kind || 'direct' };
+      if(best.cost <= 2 && best.kind === 'direct') break; /* P62-39 (M-1): выход точен для компаратора: дешевле 2 этапов не бывает; при цене 2 и виде «direct» остаток списка (k строго больше) превзойти best не может; на refute-кандидате выход запрещён — прямой с той же ценой его старше */
     }
   }
   var ph = detCacheGet('ph', function(){ return DET_ENGINE.pairHints({ R: D.R, C: D.C, live: D.liveMask, known: known }); });
@@ -3005,7 +3021,7 @@ function detForcedSteps(fc){ /* P62-18: 2 этапа — интро и обос�
     }
   }
   var pick, isPair = false;
-  function kindCls(x){ return x === 'pair' ? 2 : (x === 'direct' ? 1 : 0); } /* P62-23: парные > прямые > опровержения */
+  function kindCls(x){ return x === 'forced' ? 3 : (x === 'pair' ? 2 : (x === 'direct' ? 1 : 0)); } /* P62-40 (H-2): форс > парные > прямые > опровержения; тай-брейк только при равной цене */
   var cands3 = [];
   if(best) cands3.push(best);
   if(bestP) cands3.push({ cost: bestP.cost, k: bestP.k, steps: bestP.steps, kind: 'pair' });
