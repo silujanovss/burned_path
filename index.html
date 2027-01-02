@@ -2897,6 +2897,24 @@ function detForcedAll(known){
     for(i = 0; i < la.length; i++) if(D.liveMask[la[i]] && !known[la[i]] && setB[la[i]]) cross.push(la[i]);
     if(cross.length === 1) res.push({ n: n, k: cross[0], srcA: ka, srcB: kb });
   }
+  /* P62-43 (F-1): одноисточниковый форс — симметрично n-1/n+1. У известного числа j ровно один
+     свободный (живой и незанятый) конный сосед C, и ровно одно из чисел j-1/j+1 отсутствует
+     на доске — оно и встаёт в C. Если отсутствуют оба — место неоднозначно, молчим (маршрут мог
+     прийти к j с любой стороны). Края 1 и N: у 1 сосед по маршруту только 2, у N — только N-1.
+     Двухисточниковый проход выше не тронут; дубль (n,k) не добавляем. */
+  for(k = 0; k < R * C; k++){
+    var jk43 = known[k];
+    if(!jk43) continue;
+    var nb43 = knOf(k).filter(function(x){ return D.liveMask[x] && !known[x]; });
+    if(nb43.length !== 1) continue;
+    var miss43 = 0, cnt43 = 0;
+    if(jk43 - 1 >= 1 && known.indexOf(jk43 - 1) < 0){ miss43 = jk43 - 1; cnt43++; }
+    if(jk43 + 1 <= R * C && known.indexOf(jk43 + 1) < 0){ miss43 = jk43 + 1; cnt43++; }
+    if(cnt43 !== 1) continue;
+    var dup43 = false;
+    for(i = 0; i < res.length; i++) if(res[i].k === nb43[0] && res[i].n === miss43) dup43 = true;
+    if(!dup43) res.push({ n: miss43, k: nb43[0], srcA: k, srcB: -1, one: 1 });
+  }
   return res;
 }
 function detForcedSteps(fc){ /* P62-18: 2 этапа — интро и обоснование с полными списками; подсветка — цель и оба источника */
@@ -2911,6 +2929,21 @@ function detForcedSteps(fc){ /* P62-18: 2 этапа — интро и обос�
       if(rr >= 0 && rr < D.R && cc >= 0 && cc < C) out.push(rr * C + cc);
     }
     return out;
+  }
+  /* P62-43 (F-1): одноисточниковый форс — 2 этапа, цена и вид те же ('forced', cost 2) */
+  if(fc.one){
+    var jk43 = known[fc.srcA];
+    var other43 = fc.n === jk43 + 1 ? jk43 - 1 : jk43 + 1;
+    var pk43 = -1;
+    for(var q43 = 0; q43 < D.R * D.C; q43++) if(known[q43] === other43){ pk43 = q43; break; }
+    var edge43 = (pk43 < 0); /* j — край маршрута (1 или N): второй сосед по маршруту не существует */
+    steps.push({ label: 'Этап 0', hl: [fc.k, fc.srcA],
+      text: 'Число ' + fc.n + ' встаёт однозначно: у числа ' + jk43 + ' в ' + pos(fc.srcA) + ' остался единственный свободный конный сосед — ' + pos(fc.k) + '.' });
+    steps.push({ label: 'Этап 1', hl: edge43 ? [fc.k, fc.srcA] : [fc.k, fc.srcA, pk43],
+      text: edge43
+        ? ('Число ' + jk43 + ' — ' + (fc.n === jk43 + 1 ? 'начало' : 'конец') + ' маршрута: сосед по маршруту у него только ' + fc.n + '. Числа ' + fc.n + ' на доске нет, а свободный конный сосед у ' + jk43 + ' единственный — ' + pos(fc.k) + '. Ставим ' + fc.n + ' в ' + pos(fc.k) + '.')
+        : ('Соседи числа ' + jk43 + ' по маршруту — ' + (jk43 - 1) + ' и ' + (jk43 + 1) + ': на доске стоит ' + other43 + ' в ' + pos(pk43) + ', числа ' + fc.n + ' нет. Свободный конный сосед у ' + jk43 + ' единственный — ' + pos(fc.k) + '. Ставим ' + fc.n + ' в ' + pos(fc.k) + '.') });
+    return steps;
   }
   var la = knOf(fc.srcA).filter(function(x){ return D.liveMask[x] && !known[x]; });
   var lb = knOf(fc.srcB).filter(function(x){ return D.liveMask[x] && !known[x]; });
